@@ -1,3 +1,19 @@
+# RobotCAD — Release v12.12.0
+
+**Date:** 2026-12-15
+
+## Updates
+
+- Added **ROS 2 Lyrical Luth** (`lyrical`) support across ROS distro auto-detection, `GenerateCodeForRosVersion` (including `multicopter_sverk` availability), `ros2_controllers` version selector (`master` branch), Docker base/user/run setup (Ubuntu 26.04, Python 3.14, Gazebo Jetty), and `README.md`.
+
+---
+
+### Commits
+
+- `7678b1b` — Update repo for ROS 2 Lyrical Luth
+
+---
+
 # RobotCAD — Release v12.11.1
 
 **Date:** 2026-12-06
