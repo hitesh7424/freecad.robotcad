@@ -1,3 +1,15 @@
+# RobotCAD — Release v12.13.0
+
+**Date:** 2026-12-15
+
+## New features
+
+- Added **`BuildType` property** (`ament_cmake` / `ament_python`) on the Robot object (`freecad/cross/robot_proxy.py`, `freecad/cross/robot.py`), with full `ament_python` templates (`package.xml`, `setup.py`, `setup.cfg`, `resource/<pkg>`, `<pkg>/__init__.py`) and support in `export_templates()`.
+- Added **sensor-aware RViz2 config generation** (`get_rviz_sensor_displays()` in `freecad/cross/robot_proxy.py` and `resources/templates/rviz/robot_description.rviz`), automatically adding `LaserScan`, `PointCloud2`, `Image`, and `Wrench` displays for attached sensors and enabling `TF` when sensors are present.
+- Expanded **`ros_gz_bridge` (`parameter_bridge`)** in `get_sensors_bridge_args()` to also bridge `lidar`/`ray`, `camera_info`, `thermal_camera`, and `PointCloud2` (`/points`) topics for depth/RGBD/lidar sensors.
+
+---
+
 # RobotCAD — Release v12.12.3
 
 **Date:** 2026-12-15

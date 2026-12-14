@@ -235,6 +235,7 @@ class RobotProxy(ProxyBase):
                 'MaterialDensity',
                 'RobotType',
                 'GenerateCodeForRosVersion',
+                'BuildType',
                 '_Type',
                 'Mass',
             ],
@@ -373,6 +374,12 @@ class RobotProxy(ProxyBase):
             'Generate code for choosed ROS version.',
         )
         obj.GenerateCodeForRosVersion=["lyrical", "jazzy", "iron"]
+
+        add_property(
+            obj, 'App::PropertyEnumeration', 'BuildType', 'Export',
+            'ROS 2 package build type (ament_cmake or ament_python).',
+        )
+        obj.BuildType = ['ament_cmake', 'ament_python']
         
         # Initialize RobotType enum based on GenerateCodeForRosVersion
         self._update_robot_type_enum(obj)
@@ -1049,9 +1056,22 @@ class RobotProxy(ProxyBase):
         if p != self.robot.OutputPath:
             self.robot.OutputPath = p
 
-        template_files = [
-            'package.xml',
-            'CMakeLists.txt',
+        build_type = getattr(self.robot, 'BuildType', 'ament_cmake')
+        if build_type == 'ament_python':
+            build_files = [
+                'ament_python/package.xml',
+                'ament_python/setup.py',
+                'ament_python/setup.cfg',
+                'ament_python/resource_marker',
+                'ament_python/pkg_init.py',
+            ]
+        else:
+            build_files = [
+                'package.xml',
+                'CMakeLists.txt',
+            ]
+
+        template_files = build_files + [
             'launch/description.launch.py',
             'launch/display.launch.py',
             'launch/gazebo.launch.py',
@@ -1154,11 +1174,13 @@ class RobotProxy(ProxyBase):
             sensors_file=sensors_file,
             sensors_urdf=sensors_urdf,
             robot_name=robot_name,
-            cameras_topics_comma_sep=self.get_sensors_topics_by_types(sensor_types = ['camera','depth_camera','wideanglecamera','rgbd_camera']),
+            cameras_topics_comma_sep=self.get_sensors_topics_by_types(sensor_types = ['camera','depth_camera','wideanglecamera','rgbd_camera','thermal_camera']),
             sensors_bridge_args=self.get_sensors_bridge_args(),
             gz_msgs_prefix=self._get_gz_msgs_prefix(),
             px4AirframeId=self.get_px4_airframe_id(),
             vacuum_gripper_plugins=self.get_vacuum_gripper_plugins_xml(),
+            sensor_displays=self.get_rviz_sensor_displays(),
+            tf_enabled=('true' if self.get_sensors_data() else 'false'),
         )
 
         self.copy_custom_worlds(description_package_path / 'worlds')
@@ -1292,6 +1314,8 @@ class RobotProxy(ProxyBase):
         sensor_bridge_mapping = {
             'gpu_lidar': ('sensor_msgs/msg/LaserScan', f'{gz_msgs_prefix}.LaserScan'),
             'gpu_ray': ('sensor_msgs/msg/LaserScan', f'{gz_msgs_prefix}.LaserScan'),
+            'lidar': ('sensor_msgs/msg/LaserScan', f'{gz_msgs_prefix}.LaserScan'),
+            'ray': ('sensor_msgs/msg/LaserScan', f'{gz_msgs_prefix}.LaserScan'),
             'imu': ('sensor_msgs/msg/Imu', f'{gz_msgs_prefix}.IMU'),
             'magnetometer': ('sensor_msgs/msg/MagneticField', f'{gz_msgs_prefix}.Magnetometer'),
             'navsat': ('sensor_msgs/msg/NavSatFix', f'{gz_msgs_prefix}.NavSat'),
@@ -1301,8 +1325,9 @@ class RobotProxy(ProxyBase):
             'air_pressure': ('sensor_msgs/msg/FluidPressure', f'{gz_msgs_prefix}.FluidPressure'),
         }
 
-        # Camera types handled by image_bridge.
-        camera_types = ['camera', 'depth_camera', 'wideanglecamera', 'rgbd_camera']
+        # Camera types handled by image_bridge (parameter_bridge adds camera_info / points).
+        camera_types = ['camera', 'depth_camera', 'wideanglecamera', 'rgbd_camera', 'thermal_camera']
+        pointcloud_types = ['depth_camera', 'rgbd_camera', 'gpu_lidar', 'gpu_ray', 'lidar', 'ray']
 
         args = []
         for sensor_xml_as_dict in self.get_sensors_data().values():
@@ -1310,17 +1335,107 @@ class RobotProxy(ProxyBase):
                 sensor_type = sensor_xml_as_dict['gazebo']['sensor']['@type']
                 topic = sensor_xml_as_dict['gazebo']['sensor']['topic']
 
-                # Skip camera types (handled by image_bridge).
                 if sensor_type in camera_types:
-                    continue
-
-                if sensor_type in sensor_bridge_mapping:
+                    args.append(f"'{topic}/camera_info@sensor_msgs/msg/CameraInfo[{gz_msgs_prefix}.CameraInfo'")
+                elif sensor_type in sensor_bridge_mapping:
                     ros_msg, gz_msg = sensor_bridge_mapping[sensor_type]
                     args.append(f"'{topic}@{ros_msg}[{gz_msg}'")
+
+                if sensor_type in pointcloud_types:
+                    args.append(f"'{topic}/points@sensor_msgs/msg/PointCloud2[{gz_msgs_prefix}.PointCloudPacked'")
             except KeyError:
                 pass
 
         return ','.join(args)
+
+    def get_rviz_sensor_displays(self) -> str:
+        """Return YAML display entries for RViz2 based on the robot's sensors."""
+        displays: list[str] = []
+        for sensor_name, sensor_xml_as_dict in self.get_sensors_data().items():
+            try:
+                sensor = sensor_xml_as_dict['gazebo']['sensor']
+                sensor_type = sensor['@type']
+                topic = sensor['topic']
+            except KeyError:
+                continue
+
+            if not topic.startswith('/'):
+                topic = '/' + topic
+
+            if sensor_type in ('gpu_lidar', 'gpu_ray', 'lidar', 'ray'):
+                displays.append(
+                    f"    - Class: rviz_default_plugins/LaserScan\n"
+                    f"      Enabled: true\n"
+                    f"      Name: {sensor_name} (LaserScan)\n"
+                    f"      Size (m): 0.05\n"
+                    f"      Style: Flat Squares\n"
+                    f"      Topic:\n"
+                    f"        Reliability Policy: Best Effort\n"
+                    f"        Value: {topic}\n"
+                    f"      Value: true"
+                )
+            elif sensor_type in ('camera', 'wideanglecamera', 'thermal_camera'):
+                displays.append(
+                    f"    - Class: rviz_default_plugins/Image\n"
+                    f"      Enabled: true\n"
+                    f"      Name: {sensor_name} (Image)\n"
+                    f"      Topic:\n"
+                    f"        Value: {topic}\n"
+                    f"      Value: true"
+                )
+            elif sensor_type == 'depth_camera':
+                displays.append(
+                    f"    - Class: rviz_default_plugins/Image\n"
+                    f"      Enabled: true\n"
+                    f"      Name: {sensor_name} (Depth Image)\n"
+                    f"      Topic:\n"
+                    f"        Value: {topic}\n"
+                    f"      Value: true\n"
+                    f"    - Class: rviz_default_plugins/PointCloud2\n"
+                    f"      Enabled: true\n"
+                    f"      Name: {sensor_name} (PointCloud2)\n"
+                    f"      Size (m): 0.03\n"
+                    f"      Topic:\n"
+                    f"        Reliability Policy: Best Effort\n"
+                    f"        Value: {topic}/points\n"
+                    f"      Value: true"
+                )
+            elif sensor_type == 'rgbd_camera':
+                displays.append(
+                    f"    - Class: rviz_default_plugins/Image\n"
+                    f"      Enabled: true\n"
+                    f"      Name: {sensor_name} (RGB)\n"
+                    f"      Topic:\n"
+                    f"        Value: {topic}/image\n"
+                    f"      Value: true\n"
+                    f"    - Class: rviz_default_plugins/Image\n"
+                    f"      Enabled: false\n"
+                    f"      Name: {sensor_name} (Depth)\n"
+                    f"      Topic:\n"
+                    f"        Value: {topic}/depth_image\n"
+                    f"      Value: true\n"
+                    f"    - Class: rviz_default_plugins/PointCloud2\n"
+                    f"      Enabled: true\n"
+                    f"      Name: {sensor_name} (PointCloud2)\n"
+                    f"      Size (m): 0.03\n"
+                    f"      Topic:\n"
+                    f"        Reliability Policy: Best Effort\n"
+                    f"        Value: {topic}/points\n"
+                    f"      Value: true"
+                )
+            elif sensor_type == 'force_torque':
+                displays.append(
+                    f"    - Class: rviz_default_plugins/Wrench\n"
+                    f"      Enabled: true\n"
+                    f"      Name: {sensor_name} (Wrench)\n"
+                    f"      Topic:\n"
+                    f"        Value: {topic}\n"
+                    f"      Value: true"
+                )
+
+        if not displays:
+            return ''
+        return '\n' + '\n'.join(displays)
 
     def get_sensors_data(self, parameter_full_name_glue: str = wb_constants.ROS2_CONTROLLERS_PARAM_FULL_NAME_GLUE) -> dict:
         """Get sensors data as sensors dictionaries from all elements (links, joints) of robot"""

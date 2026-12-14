@@ -672,6 +672,16 @@ def export_templates(
         if sensors_tmpl in f:
             f = f.replace(sensors_tmpl, keys['sensors_file'])
 
+        # Map ament_python template paths to their package destination paths.
+        if f.startswith('ament_python/'):
+            rel = f[len('ament_python/'):]
+            if rel == 'resource_marker':
+                f = f'resource/{package_name}'
+            elif rel == 'pkg_init.py':
+                f = f'{package_name}/__init__.py'
+            else:
+                f = rel
+
         output_path = package_parent / package_name / f
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(txt)

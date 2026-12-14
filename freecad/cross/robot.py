@@ -28,6 +28,7 @@ class Robot(DO):
     MaterialDensity: str
     RobotType: dict
     GenerateCodeForRosVersion: dict
+    BuildType: dict
     _Type: str
     Mass: float
 

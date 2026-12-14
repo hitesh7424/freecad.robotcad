@@ -21,7 +21,7 @@ Visualization Manager:
     - Class: rviz_default_plugins/TF
       Name: TF
       Value: true
-      Enabled: false
+      Enabled: {tf_enabled}{sensor_displays}
   Global Options:
     Fixed Frame: {fixed_frame}
     Frame Rate: 30
