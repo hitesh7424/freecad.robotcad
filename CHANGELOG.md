@@ -1,3 +1,13 @@
+# RobotCAD — Release v12.12.3
+
+**Date:** 2026-12-15
+
+## Updates
+
+- Removed `overcross/` metadata generation (`robot_meta.xml` and duplicate controllers YAML) from `export_urdf()` in `freecad/cross/robot_proxy.py`; controllers YAML continues to be saved in `<package>/config/`.
+
+---
+
 # RobotCAD — Release v12.12.2
 
 **Date:** 2026-12-15

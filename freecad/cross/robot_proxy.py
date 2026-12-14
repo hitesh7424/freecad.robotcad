@@ -1139,12 +1139,7 @@ class RobotProxy(ProxyBase):
 
         sensors_urdf = self.get_sensors_xml()
 
-        # robot meta for external code generator
-        robot_meta = self.get_robot_meta(package_name, urdf_file, meshes_dir, controllers_config_file_name)
-        save_file(robot_meta, output_path / f'overcross/robot_meta.xml')
-
         robot_controllers_yaml = self.get_robot_controllers_yaml()
-        save_yaml(robot_controllers_yaml, output_path / f'overcross/{controllers_config_file_name}')
         save_yaml(robot_controllers_yaml, description_package_path / 'config' / f'{controllers_config_file_name}')
 
         save_xml(xml, urdf_path)
