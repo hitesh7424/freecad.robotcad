@@ -372,7 +372,7 @@ class RobotProxy(ProxyBase):
             obj, 'App::PropertyEnumeration', 'GenerateCodeForRosVersion', 'Robot',
             'Generate code for choosed ROS version.',
         )
-        obj.GenerateCodeForRosVersion=["jazzy", "iron"]
+        obj.GenerateCodeForRosVersion=["lyrical", "jazzy", "iron"]
         
         # Initialize RobotType enum based on GenerateCodeForRosVersion
         self._update_robot_type_enum(obj)
@@ -569,10 +569,10 @@ class RobotProxy(ProxyBase):
     def _update_robot_type_enum(self, obj: CrossRobot) -> None:
         """Update RobotType enum based on GenerateCodeForRosVersion.
         
-        multicopter_sverk is only available when GenerateCodeForRosVersion is 'jazzy'.
+        multicopter_sverk is only available when GenerateCodeForRosVersion is 'jazzy' or upper.
         """
-        if obj.GenerateCodeForRosVersion == 'jazzy':
-            # Include multicopter_sverk for jazzy
+        if obj.GenerateCodeForRosVersion in ('lyrical', 'jazzy'):
+            # Include multicopter_sverk for jazzy and upper
             robot_types = ["nonspecific", "multicopter", "multicopter_sverk"]
         else:
             # Exclude multicopter_sverk for other versions

@@ -1,18 +1,18 @@
 #!/bin/bash
 
 # Vars
-# For using of ROS packages from inside RobotCAD, FreeCAD build must have same Python version as ROS2 OS (py3.12)
+# For using of ROS packages from inside RobotCAD, FreeCAD build must have same Python version as ROS2 OS (py3.14)
 # Some of RobotCAD tools uses ROS2 packages
 custom_fc_appimage=FreeCAD_1.1.4-Linux-x86_64-py311.AppImage
 custom_command="./../freecad/freecad_custom_appimage_dir/$custom_fc_appimage --appimage-extract-and-run"
 use_custom_command=false # set true if you want to use FreeCAD AppImage instead of system (inside docker container) FreeCAD
 # Dont forget place FC to docker/freecad/freecad_custom_appimage_dir in that case and fix $custom_fc_appimage variable value
-command='. /opt/miniconda3/bin/activate && conda activate freecad_1_0_312 && QT_QPA_PLATFORM=xcb freecad' # py3.12 # QT_QPA_PLATFORM=xcb -for use x11
+command='. /opt/miniconda3/bin/activate && conda activate freecad_py314 && QT_QPA_PLATFORM=xcb freecad' # py3.14 # QT_QPA_PLATFORM=xcb -for use x11
 # command=freecad-daily # latest dev freecad
 
 force_run_new_container=false
 
-ros_distro=jazzy
+ros_distro=lyrical
 ros_distro_assemble=desktop
 ws_dir_name=ros2_ws_with_freecad
 ros_container_name=ros2_${ros_distro}_with_freecad
@@ -377,7 +377,7 @@ else
     # --user=$uid:$gid \
     # --volume=$HOME/.local/share/FreeCAD/Mod:$cont_user_path/.local/share/FreeCAD/Mod \
     # --mount dst=/usr/lib/python3/dist-packages,volume-opt=device=$build_data_path/usr_lib_python-major-ver_dist-packages$mount_options \
-    # --mount dst=/usr/local/lib/python3.12/dist-packages,volume-opt=device=$build_data_path/usr_local_lib_python_ver_dist-packages$mount_options \
+    # --mount dst=/usr/local/lib/python3.14/dist-packages,volume-opt=device=$build_data_path/usr_local_lib_python_ver_dist-packages$mount_options \
 
     echo "Ran new container."
 

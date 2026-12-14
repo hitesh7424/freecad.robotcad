@@ -42,7 +42,7 @@ class ControllersSelectorModalClass(QtGui.QDialog):
 
         ### change controllers ros version
         # get ros_versions
-        current_ros_version = get_workbench_param(wb_constants.ROS2_CONTROLLERS_CURRENT_ROS_VERSION_PARAM_NAME, 'jazzy')
+        current_ros_version = get_workbench_param(wb_constants.ROS2_CONTROLLERS_CURRENT_ROS_VERSION_PARAM_NAME, 'lyrical')
         self.ros_versions = wb_constants.ROS2_CONTROLLERS_ROS_VERSIONS
         # fill ros_versions dropdown
         self.ros_versions_dropdown = QtGui.QComboBox(self)

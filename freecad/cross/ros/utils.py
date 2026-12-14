@@ -164,6 +164,8 @@ def get_ros_distro_from_env_or_default() -> str:
         return os.environ.get('ROS_DISTRO')
     candidates = [
             'rolling',
+            'lyrical',
+            'kilted',
             'jazzy',
             'iron',
             'humble',

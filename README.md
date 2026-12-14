@@ -277,10 +277,10 @@ rm /home/$USER/miniconda3/miniconda.sh && \
 . /home/$USER/miniconda3/bin/activate && \
 conda init --all && \
 conda config --add channels conda-forge && \
-conda create -n freecad_1_0_312 freecad=1.0.0=py312h0c3bf70_4 python=3.12 && \
-conda activate freecad_1_0_312 && \
+conda create -n freecad_py314 freecad python=3.14 && \
+conda activate freecad_py314 && \
 conda install numpy pandas matplotlib requests qt6-wayland pycollada
-conda install robostack-jazzy::ros-jazzy-xacro
+conda install robostack-lyrical::ros-lyrical-xacro
 cd ~/.local/share/FreeCAD/Mod
 git clone https://github.com/drfenixion/freecad.robotcad.git
 cd -

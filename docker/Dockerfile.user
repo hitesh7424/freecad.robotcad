@@ -48,7 +48,8 @@ RUN groupadd -g 110 render && \
 
 ### Change owner of pip and apt packages dir for install packages without sudo
 RUN echo 'Change owner of pip and apt packages dir'
-RUN chown -R $USER:$GROUP /usr/local/lib/python3.12/dist-packages && \
+RUN mkdir -p /usr/local/lib/python3.14/dist-packages && \
+    chown -R $USER:$GROUP /usr/local/lib/python3.14/dist-packages && \
     chown -R $USER:$GROUP /var/cache/apt/archives/ && \
     chown -R $USER:$GROUP /var/lib/dpkg/ && \
     chown -R $USER:$GROUP ${HOME} && \
