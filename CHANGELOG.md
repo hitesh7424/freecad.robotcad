@@ -1,3 +1,14 @@
+# RobotCAD — Release v12.12.1
+
+**Date:** 2026-12-15
+
+## Updates
+
+- Added **Gazebo Jetty** (`gz-sim10`) support in `resources/templates/launch/gazebo.launch.py` (multi-digit major version regex `^\d+`) and `freecad/cross/robot_proxy.py` (`gz.msgs.*` bridge namespace for `lyrical`/`jazzy`, keeping `ignition.msgs.*` for `iron`).
+- Updated `package.xml` repository and readme URLs to `hitesh7424/freecad.robotcad`.
+
+---
+
 # RobotCAD — Release v12.12.0
 
 **Date:** 2026-12-15

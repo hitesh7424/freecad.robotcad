@@ -1161,6 +1161,7 @@ class RobotProxy(ProxyBase):
             robot_name=robot_name,
             cameras_topics_comma_sep=self.get_sensors_topics_by_types(sensor_types = ['camera','depth_camera','wideanglecamera','rgbd_camera']),
             sensors_bridge_args=self.get_sensors_bridge_args(),
+            gz_msgs_prefix=self._get_gz_msgs_prefix(),
             px4AirframeId=self.get_px4_airframe_id(),
             vacuum_gripper_plugins=self.get_vacuum_gripper_plugins_xml(),
         )
@@ -1275,6 +1276,12 @@ class RobotProxy(ProxyBase):
         """
         return '104001'
 
+    def _get_gz_msgs_prefix(self) -> str:
+        """Return Gazebo message namespace prefix for the selected ROS version."""
+        if getattr(self.robot, 'GenerateCodeForRosVersion', None) == 'iron':
+            return 'ignition.msgs'
+        return 'gz.msgs'
+
     def get_sensors_bridge_args(self) -> str:
         """Return comma-separated parameter_bridge arguments for all non-camera sensors.
 
@@ -1282,20 +1289,21 @@ class RobotProxy(ProxyBase):
         parameter_bridge node. Camera-type sensors are handled separately by
         image_bridge.
 
-        Each argument follows the format: /topic@ROS2_MSG_TYPE[ignition.msgs.GZ_MSG_TYPE
+        Each argument follows the format: /topic@ROS2_MSG_TYPE[<gz_msgs_prefix>.GZ_MSG_TYPE
         where '[' indicates Gz-to-ROS2 direction.
         """
+        gz_msgs_prefix = self._get_gz_msgs_prefix()
         # Mapping of Gz sensor types to (ROS2 msg type, Gz msg type).
         sensor_bridge_mapping = {
-            'gpu_lidar': ('sensor_msgs/msg/LaserScan', 'ignition.msgs.LaserScan'),
-            'gpu_ray': ('sensor_msgs/msg/LaserScan', 'ignition.msgs.LaserScan'),
-            'imu': ('sensor_msgs/msg/Imu', 'ignition.msgs.IMU'),
-            'magnetometer': ('sensor_msgs/msg/MagneticField', 'ignition.msgs.Magnetometer'),
-            'navsat': ('sensor_msgs/msg/NavSatFix', 'ignition.msgs.NavSat'),
-            'altimeter': ('sensor_msgs/msg/Altimeter', 'ignition.msgs.Altimeter'),
-            'contact': ('ros_gz_interfaces/msg/Contacts', 'ignition.msgs.Contacts'),
-            'force_torque': ('geometry_msgs/msg/WrenchStamped', 'ignition.msgs.Wrench'),
-            'air_pressure': ('sensor_msgs/msg/FluidPressure', 'ignition.msgs.FluidPressure'),
+            'gpu_lidar': ('sensor_msgs/msg/LaserScan', f'{gz_msgs_prefix}.LaserScan'),
+            'gpu_ray': ('sensor_msgs/msg/LaserScan', f'{gz_msgs_prefix}.LaserScan'),
+            'imu': ('sensor_msgs/msg/Imu', f'{gz_msgs_prefix}.IMU'),
+            'magnetometer': ('sensor_msgs/msg/MagneticField', f'{gz_msgs_prefix}.Magnetometer'),
+            'navsat': ('sensor_msgs/msg/NavSatFix', f'{gz_msgs_prefix}.NavSat'),
+            'altimeter': ('sensor_msgs/msg/Altimeter', f'{gz_msgs_prefix}.Altimeter'),
+            'contact': ('ros_gz_interfaces/msg/Contacts', f'{gz_msgs_prefix}.Contacts'),
+            'force_torque': ('geometry_msgs/msg/WrenchStamped', f'{gz_msgs_prefix}.Wrench'),
+            'air_pressure': ('sensor_msgs/msg/FluidPressure', f'{gz_msgs_prefix}.FluidPressure'),
         }
 
         # Camera types handled by image_bridge.

@@ -56,7 +56,7 @@ def generate_launch_description():
     if world_env:
         fly_world_path = resources_package + '/worlds/' + world_env + '.sdf'
         gz_version = subprocess.getoutput("gz sim --versions")
-        gz_version_major = re.search(r'^\d{{1}}', gz_version).group()
+        gz_version_major = re.search(r'^\d+', gz_version).group()
         launch_arguments=dict(gz_args = '-r ' + str(fly_world_path) + ' --verbose ', gz_version = gz_version_major).items()
 
     # Gazebo Sim.
@@ -126,7 +126,7 @@ def generate_launch_description():
     gz_bridge_parameter = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
-        arguments=['/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock', {sensors_bridge_args}],
+        arguments=['/clock@rosgraph_msgs/msg/Clock[{gz_msgs_prefix}.Clock', {sensors_bridge_args}],
         output='screen',
         parameters=[{{
             'use_sim_time': use_sim_time,
