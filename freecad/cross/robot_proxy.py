@@ -1206,7 +1206,7 @@ class RobotProxy(ProxyBase):
                 gazebo_version = 'fortress'
                 if ask_confirmation(
                     title = "What Gazebo version maps to copy?",
-                    text = "'Yes' - Harmonic, 'No' - Fortress."
+                    text = "'Yes' - Harmonic / Jetty, 'No' - Fortress."
                 ):
                     gazebo_version = 'harmonic'
                 print(f"Gazebo {gazebo_version.capitalize()} is selected")

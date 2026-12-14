@@ -1,3 +1,13 @@
+# RobotCAD — Release v12.12.2
+
+**Date:** 2026-12-15
+
+## Updates
+
+- Updated the custom world maps prompt in `freecad/cross/robot_proxy.py` to `'Yes' - Harmonic / Jetty, 'No' - Fortress.` (uses the `gz-sim` `harmonic` world maps for Jetty).
+
+---
+
 # RobotCAD — Release v12.12.1
 
 **Date:** 2026-12-15
