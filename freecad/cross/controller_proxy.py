@@ -352,15 +352,17 @@ class _ViewProviderController(ProxyBase):
         controller: CrossController = vobj.Object
 
     def setupContextMenu(self, vobj: VPDO, menu: QMenu) -> None:
-        return
+        action = menu.addAction('Edit Controller Parameters...')
+        action.triggered.connect(lambda: self._open_params_dialog(vobj))
 
     def doubleClicked(self, vobj: VPDO):
-        gui_doc = vobj.Document
-        if not gui_doc.getInEdit():
-            gui_doc.setEdit(vobj.Object.Name)
-        else:
-            error('Task dialog already active')
+        self._open_params_dialog(vobj)
         return True
+
+    def _open_params_dialog(self, vobj: VPDO) -> None:
+        from .ui.dynamic_ui.controller_params_dialog import ControllerParamsDialog
+        dialog = ControllerParamsDialog(vobj.Object)
+        dialog.exec_()
 
     def setEdit(self, vobj: VPDO, mode):
         return False
