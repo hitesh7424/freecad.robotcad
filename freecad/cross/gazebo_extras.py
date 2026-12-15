@@ -427,7 +427,11 @@ class EkfFusionNode(Node):
         self.has_imu = False
         self.imu_yaw = 0.0
         self.imu_w = 0.0
+        self.imu_ax = 0.0
+        self.wall_blocked = False
+        self.blocked_dir = 0.0
         self.last_t = None
+        self.last_imu_t = None
 
         self.odom_pub = self.create_publisher(Odometry, '/odom', 10)
         self.filt_pub = self.create_publisher(Odometry, '/odometry/filtered', 10)
@@ -445,23 +449,46 @@ class EkfFusionNode(Node):
         wheel_v = msg.twist.twist.linear.x
         wheel_w = msg.twist.twist.angular.z
 
+        # Release wall-block latch if commanded to stop or reverse direction
+        if self.wall_blocked:
+            if abs(wheel_v) < 0.03 or (wheel_v * self.blocked_dir < -0.02):
+                self.wall_blocked = False
+
         # Reject wheel-slip angular spikes when IMU gyro disagrees
         if self.has_imu and abs(wheel_w - self.imu_w) > 0.15:
             self.w = self.imu_w
-            slip_factor = 0.4
+            slip_factor = 0.25
         else:
             self.w = 0.7 * self.imu_w + 0.3 * wheel_w if self.has_imu else wheel_w
             slip_factor = 1.0
 
-        self.v = wheel_v * slip_factor
+        if self.wall_blocked:
+            self.v = 0.0
+        else:
+            self.v = wheel_v * slip_factor
+
         self.x += self.v * math.cos(self.yaw) * dt
         self.y += self.v * math.sin(self.yaw) * dt
         self.yaw = math.atan2(math.sin(self.yaw + self.w * dt), math.cos(self.yaw + self.w * dt))
 
     def _on_imu(self, msg: Imu):
+        now = self.get_clock().now().nanoseconds * 1e-9
+        dt = 0.02 if self.last_imu_t is None else max(1e-4, min(0.5, now - self.last_imu_t))
+        self.last_imu_t = now
+
         self.has_imu = True
         self.imu_yaw = yaw_from_quat(msg.orientation)
         self.imu_w = msg.angular_velocity.z
+        self.imu_ax = msg.linear_acceleration.x
+
+        # Detect sudden impact deceleration against a wall while wheels are still driving
+        if abs(self.v) > 0.05 and (self.imu_ax * self.v) < -0.6:
+            dv = self.imu_ax * dt
+            if abs(dv) > 0.02:
+                self.wall_blocked = True
+                self.blocked_dir = 1.0 if self.v > 0 else -1.0
+                self.v = 0.0
+
         err = math.atan2(math.sin(self.imu_yaw - self.yaw), math.cos(self.imu_yaw - self.yaw))
         self.yaw = math.atan2(math.sin(self.yaw + 0.65 * err), math.cos(self.yaw + 0.65 * err))
 
