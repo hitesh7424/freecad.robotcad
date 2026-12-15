@@ -1397,7 +1397,7 @@ class RobotProxy(ProxyBase):
                 except KeyError:
                     pass                    
 
-        return ','.join(topics)
+        return ', '.join(topics)
 
     def get_px4_airframe_id(self) -> str:
         """Return PX4 airframe ID.
@@ -1447,7 +1447,8 @@ class RobotProxy(ProxyBase):
                 topic = sensor_xml_as_dict['gazebo']['sensor']['topic']
 
                 if sensor_type in camera_types:
-                    args.append(f"'{topic}/camera_info@sensor_msgs/msg/CameraInfo[{gz_msgs_prefix}.CameraInfo'")
+                    info_topic = sensor_xml_as_dict['gazebo']['sensor'].get('camera', {}).get('camera_info_topic') or f'{topic}/camera_info'
+                    args.append(f"'{info_topic}@sensor_msgs/msg/CameraInfo[{gz_msgs_prefix}.CameraInfo'")
                 elif sensor_type in sensor_bridge_mapping:
                     ros_msg, gz_msg = sensor_bridge_mapping[sensor_type]
                     args.append(f"'{topic}@{ros_msg}[{gz_msg}'")
@@ -1457,7 +1458,7 @@ class RobotProxy(ProxyBase):
             except KeyError:
                 pass
 
-        return ','.join(args)
+        return ''.join('\n            ' + arg + ',' for arg in args)
 
     def get_rviz_sensor_displays(self) -> str:
         """Return YAML display entries for RViz2 based on the robot's sensors."""
@@ -1592,6 +1593,18 @@ class RobotProxy(ProxyBase):
 
                 # sensor_data['@type'] = sensor.sensor_type
                 sensor_data['@name'] = get_valid_urdf_name(ros_name(sensor))
+
+                if is_link(elem) and not sensor_data.get('gz_frame_id'):
+                    sensor_data.setdefault('frame_id', get_valid_urdf_name(ros_name(elem)))
+
+                # Pin the calibration topic so the sensor and bridge agree.
+                camera = sensor_data.get('camera')
+                topic = sensor_data.get('topic')
+                if isinstance(camera, dict) and topic and not camera.get('camera_info_topic'):
+                    sensor_type = sensor_data[wb_constants.XMLTODICT_ATTR_PREFIX_FIXED_FOR_PROP_NAME + 'type']
+                    namespace = topic if sensor_type == 'rgbd_camera' else topic.rpartition('/')[0]
+                    prefix = namespace + '/' if namespace else ('/' if topic.startswith('/') else '')
+                    camera['camera_info_topic'] = prefix + 'camera_info'
 
                 # special case of contact sensor
                 # construct collision name (link_name_collision is default collision name)

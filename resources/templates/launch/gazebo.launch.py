@@ -1,6 +1,6 @@
 import os
-import re
-import subprocess
+from pathlib import Path
+import shlex
 
 from ament_index_python.packages import get_package_share_directory
 
@@ -8,6 +8,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.actions import ExecuteProcess
 from launch.actions import IncludeLaunchDescription
+from launch.actions import OpaqueFunction
 from launch.conditions import IfCondition
 from launch.conditions import UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -23,27 +24,16 @@ def generate_launch_description():
 
     resources_package = '{package_name}'
 
-    # Make path to resources dir without last package_name fragment.
-    path_to_share_dir_clipped = ''.join(get_package_share_directory(resources_package).rsplit('/' + resources_package, 1))
+    pkg_share = Path(get_package_share_directory(resources_package))
+    for variable in ('GZ_SIM_RESOURCE_PATH', 'SDF_PATH'):
+        paths = os.environ.get(variable, '').split(os.pathsep)
+        resource_dir = str(pkg_share.parent)
+        if resource_dir not in paths:
+            os.environ[variable] = os.pathsep.join(filter(None, [resource_dir, *paths]))
 
-    # Gazebo hint for resources.
-    os.environ['GZ_SIM_RESOURCE_PATH'] = path_to_share_dir_clipped
-
-    # Ensure `SDF_PATH` is populated since `sdformat_urdf` uses this rather
-
-    # than `GZ_SIM_RESOURCE_PATH` to locate resources.
-    if "GZ_SIM_RESOURCE_PATH" in os.environ:
-        gz_sim_resource_path = os.environ["GZ_SIM_RESOURCE_PATH"]
-
-        if "SDF_PATH" in os.environ:
-            sdf_path = os.environ["SDF_PATH"]
-            os.environ["SDF_PATH"] = sdf_path + ":" + gz_sim_resource_path
-        else:
-            os.environ["SDF_PATH"] = gz_sim_resource_path
-
-
-    gazebo_world = LaunchConfiguration('gazebo_world')
-    gazebo_world_launch_arg = DeclareLaunchArgument('gazebo_world', default_value='empty.sdf')
+    gazebo_world_launch_arg = DeclareLaunchArgument(
+        'gazebo_world', default_value=str(pkg_share / 'worlds' / 'empty.sdf')
+    )
     use_ros2_control = LaunchConfiguration('use_ros2_control')
     use_ros2_control_arg = DeclareLaunchArgument(
         'use_ros2_control',
@@ -51,24 +41,15 @@ def generate_launch_description():
         description='Include ros2_control configuration in URDF'
     )
 
-    # prepare custom world
-    world_env = os.getenv('GZ_SIM_WORLD')
-    if world_env:
-        fly_world_path = resources_package + '/worlds/' + world_env + '.sdf'
-        gz_version = subprocess.getoutput("gz sim --versions")
-        gz_version_major = re.search(r'^\d+', gz_version).group()
-        launch_arguments=dict(gz_args = '-r ' + str(fly_world_path) + ' --verbose ', gz_version = gz_version_major).items()
-
-    # Gazebo Sim.
-    # by default the custom world is used, otherwise the gazebo world is used, which can be changed with the argument
-    # If GZ_SIM_WORLD env var is set, it takes precedence
-    pkg_ros_gz_sim = get_package_share_directory('ros_gz_sim')
-    gazebo = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(pkg_ros_gz_sim, 'launch', 'gz_sim.launch.py'),
-        ),
-        launch_arguments=launch_arguments if world_env else dict(gz_args=['-r ', gazebo_world, ' --verbose']).items(),
-    )
+    def start_gazebo(context):
+        world = LaunchConfiguration('gazebo_world').perform(context)
+        if os.getenv('GZ_SIM_WORLD'):
+            world = str(pkg_share / 'worlds' / (os.environ['GZ_SIM_WORLD'] + '.sdf'))
+        gz_launch = Path(get_package_share_directory('ros_gz_sim')) / 'launch' / 'gz_sim.launch.py'
+        return [IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(str(gz_launch)),
+            launch_arguments={{'gz_args': '-r ' + shlex.quote(world) + ' --verbose'}}.items(),
+        )]
 
     # Spawn
     spawn = Node(
@@ -87,7 +68,7 @@ def generate_launch_description():
     use_sim_time = LaunchConfiguration('use_sim_time')
     use_sim_time_launch_arg = DeclareLaunchArgument('use_sim_time', default_value='true')
     use_rviz = LaunchConfiguration('use_rviz')
-    use_rviz_arg = DeclareLaunchArgument("use_rviz", default_value='true')
+    use_rviz_arg = DeclareLaunchArgument('use_rviz', default_value='true')
     use_px4 = LaunchConfiguration('use_px4')
     use_px4_arg = DeclareLaunchArgument('use_px4', default_value='false')
     use_sverk = LaunchConfiguration('use_sverk')
@@ -102,10 +83,10 @@ def generate_launch_description():
                 ]),
             ]),
             condition=UnlessCondition(use_rviz),  # rviz launch includes rsp.
-            launch_arguments=dict(
-                use_sim_time=use_sim_time,
-                use_ros2_control=use_ros2_control
-            ).items(),
+            launch_arguments={{
+                'use_sim_time': use_sim_time,
+                'use_ros2_control': use_ros2_control,
+            }}.items(),
     )
 
     rviz = IncludeLaunchDescription(
@@ -117,29 +98,31 @@ def generate_launch_description():
             ]),
         ]),
         condition=IfCondition(use_rviz),
-        launch_arguments=dict(
-            use_sim_time=use_sim_time,
-            use_ros2_control=use_ros2_control
-        ).items(),
+        launch_arguments={{
+            'use_sim_time': use_sim_time,
+            'use_ros2_control': use_ros2_control,
+        }}.items(),
     )
 
     gz_bridge_parameter = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
-        arguments=['/clock@rosgraph_msgs/msg/Clock[{gz_msgs_prefix}.Clock', {sensors_bridge_args}],
+        arguments=[
+            '/clock@rosgraph_msgs/msg/Clock[{gz_msgs_prefix}.Clock',{sensors_bridge_args}
+        ],
         output='screen',
         parameters=[{{
             'use_sim_time': use_sim_time,
         }}],
     )
 
+    camera_topics = [{cameras_topics_comma_sep}]
     gz_bridge_camera = Node(
         package='ros_gz_image',
         executable='image_bridge',
-        arguments=[{cameras_topics_comma_sep}],
+        arguments=camera_topics,
         output='screen'
     )
-    gz_bridge_camera_dummy = DeclareLaunchArgument('', default_value='') # dummy for LaunchDescription could take empty element
 
     # Sverk offboard_control
     offboard_control = Node(
@@ -177,10 +160,10 @@ def generate_launch_description():
         use_ros2_control_arg,
         robot_state_publisher,
         rviz,
-        gazebo,
+        OpaqueFunction(function=start_gazebo),
         spawn,
         gz_bridge_parameter,
-        (gz_bridge_camera if [{cameras_topics_comma_sep}] else gz_bridge_camera_dummy),
+        *([gz_bridge_camera] if camera_topics else []),
         offboard_control,
         px4,
     ])

@@ -1,14 +1,12 @@
 from pathlib import Path
 
 import launch
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition, UnlessCondition
-
-import launch_ros
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
-from launch.actions import IncludeLaunchDescription, DeclareLaunchArgument
-from launch.launch_description_sources import PythonLaunchDescriptionSource
 
 
 def generate_launch_description():
@@ -27,10 +25,10 @@ def generate_launch_description():
                 'description.launch.py',
             ]),
         ]),
-        launch_arguments=dict(
-            use_sim_time=use_sim_time,
-            use_ros2_control=use_ros2_control
-        ).items(),
+        launch_arguments={{
+            'use_sim_time': use_sim_time,
+            'use_ros2_control': use_ros2_control,
+        }}.items(),
     )
 
     joint_state_publisher_node = Node(

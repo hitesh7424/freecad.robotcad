@@ -1,3 +1,13 @@
+# RobotCAD — Release v12.15.1
+
+**Date:** 2026-12-15
+
+- Exported ROS 2 packages expand models with the Xacro Python API, declare their launch dependencies, and start Gazebo with the packaged sensor-enabled world while preserving existing resource paths.
+
+- Link-mounted sensors use their URDF frame IDs, and camera calibration bridges follow the exported sensor topic.
+
+---
+
 # RobotCAD — Release v12.15.0
 
 **Date:** 2026-12-15
