@@ -600,6 +600,7 @@ class RobotProxy(ProxyBase):
     def _finalize_gazebo_world_and_demo(
         self,
         description_package_path: Path,
+        package_name: str,
         world_file: str,
         motion_bridges: list[str],
         joints: list,
@@ -663,7 +664,7 @@ class RobotProxy(ProxyBase):
         if getattr(self.robot, 'ExportNav2Slam', True):
             gazebo_extras.export_nav2_slam_files(
                 description_package_path,
-                self._get_package_name(),
+                package_name,
                 get_valid_urdf_name(ros_name(self.robot)),
                 str(getattr(self.robot, 'RvizFixedFrame', 'odom') or 'odom'),
             )
@@ -1672,6 +1673,7 @@ if __name__ == '__main__':
             )
             self._finalize_gazebo_world_and_demo(
                 description_package_path,
+                package_name,
                 gazebo_world_file,
                 motion_bridges,
                 joints,
