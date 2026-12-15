@@ -449,23 +449,18 @@ class EkfFusionNode(Node):
         wheel_v = msg.twist.twist.linear.x
         wheel_w = msg.twist.twist.angular.z
 
-        # Release wall-block latch if commanded to stop or reverse direction
+        # Release wall-block latch if commanded to stop, reverse, or turn
         if self.wall_blocked:
-            if abs(wheel_v) < 0.03 or (wheel_v * self.blocked_dir < -0.02):
+            if abs(wheel_v) < 0.03 or (wheel_v * self.blocked_dir < -0.02) or abs(self.imu_w) > 0.15:
                 self.wall_blocked = False
 
-        # Reject wheel-slip angular spikes when IMU gyro disagrees
+        # Trust IMU gyro for angular velocity during turns without cutting linear velocity
         if self.has_imu and abs(wheel_w - self.imu_w) > 0.15:
             self.w = self.imu_w
-            slip_factor = 0.25
         else:
             self.w = 0.7 * self.imu_w + 0.3 * wheel_w if self.has_imu else wheel_w
-            slip_factor = 1.0
 
-        if self.wall_blocked:
-            self.v = 0.0
-        else:
-            self.v = wheel_v * slip_factor
+        self.v = 0.0 if self.wall_blocked else wheel_v
 
         self.x += self.v * math.cos(self.yaw) * dt
         self.y += self.v * math.sin(self.yaw) * dt
@@ -481,10 +476,10 @@ class EkfFusionNode(Node):
         self.imu_w = msg.angular_velocity.z
         self.imu_ax = msg.linear_acceleration.x
 
-        # Detect sudden impact deceleration against a wall while wheels are still driving
-        if abs(self.v) > 0.05 and (self.imu_ax * self.v) < -0.6:
+        # Detect sudden straight-line impact deceleration against a wall (ignore normal turns)
+        if abs(self.imu_w) < 0.15 and abs(self.v) > 0.05 and (self.imu_ax * self.v) < -1.5:
             dv = self.imu_ax * dt
-            if abs(dv) > 0.02:
+            if abs(dv) > 0.03:
                 self.wall_blocked = True
                 self.blocked_dir = 1.0 if self.v > 0 else -1.0
                 self.v = 0.0
