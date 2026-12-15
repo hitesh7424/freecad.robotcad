@@ -1,3 +1,11 @@
+# RobotCAD — Release v12.16.0
+
+**Date:** 2026-12-15
+
+- Enter a measured total mass in the robot’s Custom Weight property to calculate density, link masses, and inertias from solid geometry. Manual link masses are reserved before the remaining mass is distributed.
+
+---
+
 # RobotCAD — Release v12.15.1
 
 **Date:** 2026-12-15

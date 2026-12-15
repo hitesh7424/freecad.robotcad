@@ -33,6 +33,8 @@ class Robot(DO):
     GenerateCodeForRosVersion: dict
     BuildType: dict
     _Type: str
+    CustomWeight: fc.Units.Quantity
+    CalculatedDensity: fc.Units.Quantity
     Mass: float
 
     def addObject(self, object_to_add: fc.DocumentObject) -> None: ...

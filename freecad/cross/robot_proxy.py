@@ -22,6 +22,7 @@ from PySide.QtWidgets import QMenu
 from PySide.QtWidgets import QMessageBox
 from PySide import QtCore, QtGui
 from freecad.cross.freecadgui_utils import ask_confirmation, get_progress_bar # FreeCAD's PySide
+from .mass_properties import apply_custom_weight
 from . import wb_globals
 
 from .freecad_utils import ProxyBase, get_first_not_assembly, get_local_path_in_external_assembly, getFreeCADversion, is_assembly_from_assembly_wb, is_body, is_box, is_cylinder, is_grounded_join_from_assembly_wb, is_join_from_assembly_wb, is_lcs, is_link_to_assembly_from_assembly_wb, is_mesh, is_part, is_part_feature, is_sphere, parse_freecad_path, quantity_as
@@ -281,7 +282,11 @@ class RobotProxy(ProxyBase):
         # after all objects have been added.
         self._suppress_execute: bool = False
 
-        self._init_properties(obj)
+        self._initializing_properties = True
+        try:
+            self._init_properties(obj)
+        finally:
+            self._initializing_properties = False
 
     @property
     def created_objects(self) -> DOList:
@@ -314,6 +319,20 @@ class RobotProxy(ProxyBase):
             'Mass of the link',
         )
         obj.Mass = fc.Units.Mass
+
+        add_property(
+            obj, 'App::PropertyQuantity', 'CustomWeight', 'Inertial Parameters',
+            'Measured total robot mass. Zero uses materials. A positive mass is shared by '
+            'solid volume after subtracting manually assigned link masses.',
+        )
+        add_property(
+            obj, 'App::PropertyQuantity', 'CalculatedDensity', 'Inertial Parameters',
+            'Effective density of the volume-weighted links at the last calculation.',
+        )
+        # FreeCAD serializes dynamic PropertyQuantity values without their units.
+        obj.CustomWeight = fc.Units.Mass
+        obj.CalculatedDensity = fc.Units.Unit('kg/m^3')
+        obj.setPropertyStatus('CalculatedDensity', ['ReadOnly'])
 
         add_property(
             obj, 'App::PropertyPlacement', 'CenterOfMassGlobalCoords', 'Inertial Parameters',
@@ -480,6 +499,14 @@ class RobotProxy(ProxyBase):
             self._broadcasters = None
             if not self._suppress_execute:
                 self.execute(obj)
+        if prop == 'CustomWeight' and not self._initializing_properties:
+            if obj.CustomWeight.Value:
+                try:
+                    apply_custom_weight(obj)
+                except ValueError as exc:
+                    warn(str(exc), False)
+            else:
+                obj.CalculatedDensity = '0 kg/m^3'
         if prop == 'ExportTo':
             self._update_export_editor_modes(obj)
         if prop == 'Placement':
@@ -1157,6 +1184,13 @@ class RobotProxy(ProxyBase):
             if not ok or not new_name.strip():
                 return None
             self.robot.PackageName = self._default_package_name(new_name.strip())
+
+        if self.robot.CustomWeight.Value:
+            try:
+                apply_custom_weight(self.robot)
+            except ValueError as exc:
+                warn(str(exc), interactive)
+                return None
 
         build_type = getattr(self.robot, 'BuildType', 'ament_cmake')
         if build_type == 'ament_python':

@@ -179,7 +179,7 @@ git pull && cd docker && bash run.bash -fcn
 Check $USER env var in your OS like `echo $USER`. If it is empty remove RobotCAD created docker image if exist. Then run `USER=replace_with_your_user_name bash run.bash` or `USER=replace_with_your_user_name bash run_basic.bash` dependent you try to run RobotCAD or generated project. 
 
 #### Fix - simulation is empty but RViz is ok
-Check you set Collisions of links, Material of robot and Calculate mass/inertia of robot.
+Set the collisions for each link. If you know the assembled robot’s mass, enter it in **Robot → Inertial Parameters → Custom Weight** (for example, `20 kg`). RobotCAD reserves manually assigned link masses and distributes the remaining mass by the solid volume of each link’s **Real** geometry. **Calculated Density** shows the effective density. Editing the weight, running **Calculate mass and inertia**, or exporting the URDF refreshes the results. A value of `0 kg` selects the existing material-based calculation.
 
 # Screenshots
 ### Launched RViz and Gazebo using generated code:

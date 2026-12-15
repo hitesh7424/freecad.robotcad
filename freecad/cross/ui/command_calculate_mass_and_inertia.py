@@ -2,7 +2,7 @@ from typing import Optional
 import FreeCAD as fc
 import FreeCADGui as fcgui
 from ..freecad_utils import DO, center_of_gravity_mm, first_object_with_volume, get_compound
-from ..freecad_utils import correct_matrix_of_inertia
+from ..mass_properties import apply_custom_weight, set_link_inertia, update_robot_mass
 from ..freecad_utils import error
 from ..freecad_utils import material_from_object
 from ..freecad_utils import matrix_of_inertia
@@ -55,6 +55,18 @@ class _CalculateMassAndInertiaCommand:
                     links.append(obj)
                     if not robot and len(obj.InList) and is_robot(obj.InList[0]):
                         robot = obj.InList[0]
+
+        if robot and robot.CustomWeight.Value:
+            doc.openTransaction(tr('Calculate mass from robot weight'))
+            try:
+                apply_custom_weight(robot)
+                doc.recompute()
+            except Exception as exc:
+                doc.abortTransaction()
+                error(str(exc), gui=True)
+                return
+            doc.commitTransaction()
+            return
 
         # A density set directly on the robot (without a material card) is
         # used as well: the links inherit the material of the robot.
@@ -145,54 +157,9 @@ class _CalculateMassAndInertiaCommand:
                     error(f'Link "{link.Label}" skipped. Mass ({link.Mass}) is not strictly positive.', gui=True)
                     continue
 
-            # TODO: have matrix_of_inertia return a specified unit without correction
-            elem_matrix_of_inertia = correct_matrix_of_inertia(elem_matrix_of_inertia, elem_volume_mm3, link.Mass)
+            set_link_inertia(link, center_of_gravity, elem_matrix_of_inertia, elem_volume_mm3)
 
-            link.CenterOfMass = fc.Placement(link.MountedPlacement * center_of_gravity, link.MountedPlacement.Rotation, fc.Vector())
-            # clear expression for all inertia properties incase there are any
-            for exp in ['Ixx','Ixy','Ixz','Iyy','Iyz','Izz']:
-                link.clearExpression(exp)
-
-            link.Ixx = elem_matrix_of_inertia.A11
-            link.Ixy = elem_matrix_of_inertia.A12
-            link.Ixz = elem_matrix_of_inertia.A13
-            link.Iyy = elem_matrix_of_inertia.A22
-            link.Iyz = elem_matrix_of_inertia.A23
-            link.Izz = elem_matrix_of_inertia.A33
-
-            linkParentLCSPlacement = link.Placement * link.MountedPlacement.inverse() # global coords of link parent LCS
-            link.CenterOfMassGlobalCoords = linkParentLCSPlacement * link.CenterOfMass # global coords of link CenterOfMass
-
-        # calculate total mass of robot
-        massTotal = 0
-        allMassesFilled = True
-        for link in robot.Proxy.get_links():
-            if float(link.Mass) > 0:
-                massTotal += float(link.Mass)
-            else:
-                allMassesFilled = False
-
-        if allMassesFilled:
-            robot.Mass = massTotal
-        else:
-            robot.Mass = 0
-
-        # calculate robot.CenterOfMassGlobalCoords, joint.PlacementRelTotalCenterOfMass
-        if robot.Mass > 0:
-            CoMTotal = fc.Vector()
-            for link in robot.Proxy.get_links():
-                CoMTotal += 1 / robot.Mass.Value * link.Mass.Value * link.CenterOfMassGlobalCoords.Base
-
-            robot.CenterOfMassGlobalCoords = fc.Placement(
-                CoMTotal,
-                fc.Rotation(),
-                fc.Vector(),
-            )
-
-            for joint in robot.Proxy.get_joints():
-                joint.PlacementRelTotalCenterOfMass = robot.CenterOfMassGlobalCoords.inverse() * joint.Placement
-
-
+        update_robot_mass(robot)
         print('Finished calculating mass and inertia.')
         doc.recompute()
         doc.commitTransaction()
