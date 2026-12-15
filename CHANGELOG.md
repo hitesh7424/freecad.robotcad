@@ -1,3 +1,12 @@
+# RobotCAD — Release v12.18.0
+
+**Date:** 2026-12-16
+
+- Added `ControllerParamsDialog` (`Edit Controller Parameters...`) accessible from the controller context menu or double-click.
+- Added `pid_controller/PidController` default gains YAML export and Gazebo `JointPositionController` PID gain support in `gazebo_motion.py`.
+
+---
+
 # RobotCAD — Release v12.17.0
 
 - Preserve FreeCAD body colors in exported URDF visuals and Collada meshes for RViz and Gazebo.

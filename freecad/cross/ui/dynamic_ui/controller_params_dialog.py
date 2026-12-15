@@ -92,7 +92,7 @@ class ControllerParamsDialog(QtGui.QDialog):
                     self._widgets.append((prop, 'single_obj', combo))
                 continue
 
-            if prop == 'interface_name':
+            if prop in ('interface_name', 'command_interface'):
                 current = str(getattr(self.controller_obj, prop, '') or '')
                 combo = QtGui.QComboBox(container)
                 combo.setEditable(True)
@@ -104,8 +104,11 @@ class ControllerParamsDialog(QtGui.QDialog):
                     combo.setEditText(current)
                 form.addRow(prop, combo)
                 self._widgets.append((prop, 'str_combo', combo))
-            elif prop in ('command_interfaces', 'state_interfaces', 'interfaces'):
-                current_list = list(getattr(self.controller_obj, prop, []) or [])
+            elif prop in ('command_interfaces', 'state_interfaces', 'interfaces', 'reference_and_state_interfaces'):
+                current_list = [
+                    str(v).strip().strip("'\"")
+                    for v in (getattr(self.controller_obj, prop, []) or [])
+                ]
                 options = list(wb_constants.ROS2_CONTROLLERS_INTERFACES)
                 for val in current_list:
                     if val not in options:

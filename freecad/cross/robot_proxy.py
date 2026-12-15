@@ -1789,6 +1789,8 @@ class RobotProxy(ProxyBase):
                                 other_el_name = other_el
                                 if isinstance(other_el, DO):
                                     other_el_name = get_valid_urdf_name(ros_name(other_el))
+                                elif isinstance(other_el, str):
+                                    other_el_name = other_el.strip().strip("'\"")
                                 yaml_data[get_valid_urdf_name(ros_name(controller))]['ros__parameters'][param_full_name_yaml].append(other_el_name)
 
                         # clear empty list
@@ -1796,6 +1798,22 @@ class RobotProxy(ProxyBase):
                             # control manager throw error when detect empty list
                             # delete empty element
                             del yaml_data[get_valid_urdf_name(ros_name(controller))]['ros__parameters'][param_full_name_yaml]
+
+            ctrl_name = get_valid_urdf_name(ros_name(controller))
+            if getattr(controller, 'plugin_class_name', '') == 'pid_controller/PidController':
+                ctrl_params = yaml_data[ctrl_name]['ros__parameters']
+                if 'gains' not in ctrl_params and ctrl_params.get('dof_names'):
+                    ctrl_params['gains'] = {
+                        dof: {
+                            'p': float(getattr(controller, get_valid_property_name(f'gains_{dof}_p'), 30.0)),
+                            'i': float(getattr(controller, get_valid_property_name(f'gains_{dof}_i'), 5.0)),
+                            'd': float(getattr(controller, get_valid_property_name(f'gains_{dof}_d'), 15.0)),
+                            'i_clamp_max': 25.0,
+                            'i_clamp_min': -25.0,
+                            'antiwindup': True,
+                        }
+                        for dof in ctrl_params['dof_names']
+                    }
 
             return yaml_data
 

@@ -49,15 +49,36 @@ def motion_systems(config, joints, base_link, msgs='gz.msgs'):
                 topic = '/' + name + '/' + joint + '/position'
                 settings = joints[joint]
                 parameters = [('joint_name', joint), ('topic', topic)]
-                if settings.get('stiffness', 0) > 0 and settings.get('effort', 0) > 0:
+                if settings.get('effort', 0) > 0:
+                    p_gain = settings['stiffness'] if settings.get('stiffness', 0) > 0 else 30.0
+                    d_gain = settings['damping'] if settings.get('damping', 0) > 0 else 15.0
                     parameters.extend([
-                        ('p_gain', settings['stiffness']), ('d_gain', settings.get('damping', 0)),
-                        ('i_gain', 0), ('cmd_max', settings['effort']), ('cmd_min', -settings['effort']),
+                        ('p_gain', p_gain), ('d_gain', d_gain),
+                        ('i_gain', 5.0), ('cmd_max', settings['effort']), ('cmd_min', -settings['effort']),
                     ])
                 else:
                     parameters.append(('use_velocity_commands', 'true'))
                     if settings.get('velocity', 0) > 0:
                         parameters.append(('cmd_max', settings['velocity']))
+                plugin('joint-position-controller', 'JointPositionController', parameters)
+                bridges.append(topic + '@std_msgs/msg/Float64]' + msgs + '.Double')
+        elif entry.get('type') == 'pid_controller/PidController':
+            gains_map = params.get('gains', {})
+            for joint in params.get('dof_names', []):
+                if joint not in joints:
+                    continue
+                topic = '/' + name + '/' + joint + '/position'
+                settings = joints[joint]
+                joint_gains = gains_map.get(joint, {}) if isinstance(gains_map, dict) else {}
+                p_gain = joint_gains.get('p', settings['stiffness'] if settings.get('stiffness', 0) > 0 else 30.0)
+                i_gain = joint_gains.get('i', 5.0)
+                d_gain = joint_gains.get('d', settings['damping'] if settings.get('damping', 0) > 0 else 15.0)
+                effort = settings.get('effort', 0) if settings.get('effort', 0) > 0 else 5000.0
+                parameters = [
+                    ('joint_name', joint), ('topic', topic),
+                    ('p_gain', p_gain), ('i_gain', i_gain), ('d_gain', d_gain),
+                    ('cmd_max', effort), ('cmd_min', -effort),
+                ]
                 plugin('joint-position-controller', 'JointPositionController', parameters)
                 bridges.append(topic + '@std_msgs/msg/Float64]' + msgs + '.Double')
     if bridges:
