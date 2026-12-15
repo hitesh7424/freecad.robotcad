@@ -21,7 +21,10 @@ DOList = List[DO]
 
 class Robot(DO):
     Group: list[BasicElement]
-    OutputPath: str
+    ExportTo: str
+    ROSWorkspace: str
+    CustomFolder: str
+    PackageName: str
     Placement: fc.Placement
     MaterialCardName: str
     MaterialCardPath: str

@@ -17,11 +17,26 @@ from ..wb_utils import set_workbench_param, get_workbench_param
 from .. import wb_globals
 from ..LLM_providers import (
     AVAILABLE_PROVIDERS,
+    PROVIDER_OPENAI,
+    PROVIDER_GOOGLE,
+    PROVIDER_ANTHROPIC,
     PROVIDER_OPENROUTER,
     PROVIDER_OLLAMA,
     PROVIDER_ROUTERAI,
     get_current_provider,
     set_current_provider,
+    get_openai_api_key,
+    set_openai_api_key,
+    get_openai_model,
+    set_openai_model,
+    get_google_api_key,
+    set_google_api_key,
+    get_google_model,
+    set_google_model,
+    get_anthropic_api_key,
+    set_anthropic_api_key,
+    get_anthropic_model,
+    set_anthropic_model,
     get_openrouter_api_key,
     set_openrouter_api_key,
     get_openrouter_model,
@@ -32,6 +47,9 @@ from ..LLM_providers import (
     set_routerai_api_key,
     get_routerai_model,
     set_routerai_model,
+    DEFAULT_OPENAI_MODEL,
+    DEFAULT_GOOGLE_MODEL,
+    DEFAULT_ANTHROPIC_MODEL,
     DEFAULT_OPENROUTER_MODEL,
     DEFAULT_OLLAMA_MODEL,
     DEFAULT_ROUTERAI_MODEL,
@@ -51,122 +69,131 @@ class LLMSettingsDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.setWindowTitle("LLM Provider Settings (OPTIONAL)")
         self.setModal(True)
-        self.resize(500, 400)
+        self.resize(520, 480)
+        self._provider_fields: dict[str, list[QtWidgets.QLineEdit]] = {}
+        self._field_bindings: list[tuple[QtWidgets.QLineEdit, callable, callable]] = []
         self._setup_ui()
         self._load_settings()
-    
+
+    def _add_provider_fields(
+        self,
+        layout: QtWidgets.QFormLayout,
+        provider: str,
+        label_prefix: str,
+        default_model: str,
+        get_model,
+        set_model,
+        get_key=None,
+        set_key=None,
+    ) -> None:
+        """Register model (and optional API key) inputs for a provider."""
+        model_edit = QtWidgets.QLineEdit()
+        model_edit.setPlaceholderText(default_model)
+        layout.addRow(f"{label_prefix} Model:", model_edit)
+        fields = [model_edit]
+        self._field_bindings.append((model_edit, get_model, set_model))
+
+        if get_key is not None and set_key is not None:
+            key_edit = QtWidgets.QLineEdit()
+            key_edit.setEchoMode(QtWidgets.QLineEdit.Password)
+            layout.addRow(f"{label_prefix} API Key:", key_edit)
+            fields.append(key_edit)
+            self._field_bindings.append((key_edit, get_key, set_key))
+
+        self._provider_fields[provider] = fields
+
     def _setup_ui(self):
         """Set up the dialog interface."""
         layout = QtWidgets.QVBoxLayout()
         layout.setSpacing(10)
         layout.setContentsMargins(15, 15, 15, 15)
-        
+
         # Provider selection
         provider_group = QtWidgets.QGroupBox("LLM Provider")
         provider_layout = QtWidgets.QFormLayout()
-        
+
         self.provider_combo = QtWidgets.QComboBox()
         self.provider_combo.addItems(AVAILABLE_PROVIDERS)
         provider_layout.addRow("Provider:", self.provider_combo)
-        
+
         provider_group.setLayout(provider_layout)
         layout.addWidget(provider_group)
-        
+
         # Model settings
         models_group = QtWidgets.QGroupBox("Model Settings")
         models_layout = QtWidgets.QFormLayout()
-        
-        # OpenRouter settings
-        self.openrouter_model = QtWidgets.QLineEdit()
-        self.openrouter_model.setPlaceholderText(DEFAULT_OPENROUTER_MODEL)
-        models_layout.addRow("OpenRouter Model:", self.openrouter_model)
-        
-        self.openrouter_api_key = QtWidgets.QLineEdit()
-        self.openrouter_api_key.setEchoMode(QtWidgets.QLineEdit.Password)
-        models_layout.addRow("OpenRouter API Key:", self.openrouter_api_key)
-        
-        # Ollama settings
-        self.ollama_model = QtWidgets.QLineEdit()
-        self.ollama_model.setPlaceholderText(DEFAULT_OLLAMA_MODEL)
-        models_layout.addRow("Ollama Model:", self.ollama_model)
-        
-        # RouterAI settings
-        self.routerai_model = QtWidgets.QLineEdit()
-        self.routerai_model.setPlaceholderText(DEFAULT_ROUTERAI_MODEL)
-        models_layout.addRow("RouterAI Model:", self.routerai_model)
-        
-        self.routerai_api_key = QtWidgets.QLineEdit()
-        self.routerai_api_key.setEchoMode(QtWidgets.QLineEdit.Password)
-        models_layout.addRow("RouterAI API Key:", self.routerai_api_key)
-        
+
+        self._add_provider_fields(
+            models_layout, PROVIDER_OPENAI, "OpenAI (ChatGPT)", DEFAULT_OPENAI_MODEL,
+            get_openai_model, set_openai_model, get_openai_api_key, set_openai_api_key,
+        )
+        self._add_provider_fields(
+            models_layout, PROVIDER_GOOGLE, "Google (Gemini)", DEFAULT_GOOGLE_MODEL,
+            get_google_model, set_google_model, get_google_api_key, set_google_api_key,
+        )
+        self._add_provider_fields(
+            models_layout, PROVIDER_ANTHROPIC, "Anthropic (Claude)", DEFAULT_ANTHROPIC_MODEL,
+            get_anthropic_model, set_anthropic_model, get_anthropic_api_key, set_anthropic_api_key,
+        )
+        self._add_provider_fields(
+            models_layout, PROVIDER_OPENROUTER, "OpenRouter", DEFAULT_OPENROUTER_MODEL,
+            get_openrouter_model, set_openrouter_model, get_openrouter_api_key, set_openrouter_api_key,
+        )
+        self._add_provider_fields(
+            models_layout, PROVIDER_OLLAMA, "Ollama", DEFAULT_OLLAMA_MODEL,
+            get_ollama_model, set_ollama_model,
+        )
+        self._add_provider_fields(
+            models_layout, PROVIDER_ROUTERAI, "RouterAI", DEFAULT_ROUTERAI_MODEL,
+            get_routerai_model, set_routerai_model, get_routerai_api_key, set_routerai_api_key,
+        )
+
         models_group.setLayout(models_layout)
         layout.addWidget(models_group)
-        
+
         # Connect provider change to update visibility
         self.provider_combo.currentTextChanged.connect(self._on_provider_changed)
-        
+
         # Buttons
         button_layout = QtWidgets.QHBoxLayout()
         button_layout.addStretch()
-        
+
         self.save_button = QtWidgets.QPushButton("Save")
         self.save_button.clicked.connect(self.accept)
         button_layout.addWidget(self.save_button)
-        
+
         self.cancel_button = QtWidgets.QPushButton("Cancel")
         self.cancel_button.clicked.connect(self.reject)
         button_layout.addWidget(self.cancel_button)
-        
+
         layout.addLayout(button_layout)
-        
+
         self.setLayout(layout)
-    
+
     def _on_provider_changed(self, provider: str):
         """Update UI based on selected provider."""
-        # Enable/disable fields based on provider
-        is_openrouter = (provider == PROVIDER_OPENROUTER)
-        is_ollama = (provider == PROVIDER_OLLAMA)
-        is_routerai = (provider == PROVIDER_ROUTERAI)
-        
-        self.openrouter_model.setEnabled(is_openrouter)
-        self.openrouter_api_key.setEnabled(is_openrouter)
-        self.ollama_model.setEnabled(is_ollama)
-        self.routerai_model.setEnabled(is_routerai)
-        self.routerai_api_key.setEnabled(is_routerai)
-    
+        for p, fields in self._provider_fields.items():
+            enabled = (p == provider)
+            for field in fields:
+                field.setEnabled(enabled)
+
     def _load_settings(self):
         """Load current settings into the dialog."""
-        # Set current provider
         current_provider = get_current_provider()
         index = self.provider_combo.findText(current_provider)
         if index >= 0:
             self.provider_combo.setCurrentIndex(index)
-        
-        # Load API keys
-        self.openrouter_api_key.setText(get_openrouter_api_key())
-        self.routerai_api_key.setText(get_routerai_api_key())
-        
-        # Load models
-        self.openrouter_model.setText(get_openrouter_model())
-        self.ollama_model.setText(get_ollama_model())
-        self.routerai_model.setText(get_routerai_model())
-        
-        # Update UI based on current provider
+
+        for field, getter, _ in self._field_bindings:
+            field.setText(getter())
+
         self._on_provider_changed(current_provider)
-    
+
     def save_settings(self):
         """Save settings from the dialog."""
-        # Save provider
         set_current_provider(self.provider_combo.currentText())
-        
-        # Save API keys
-        set_openrouter_api_key(self.openrouter_api_key.text())
-        set_routerai_api_key(self.routerai_api_key.text())
-        
-        # Save models
-        set_openrouter_model(self.openrouter_model.text())
-        set_ollama_model(self.ollama_model.text())
-        set_routerai_model(self.routerai_model.text())
+        for field, _, setter in self._field_bindings:
+            setter(field.text())
 
 
 class WbSettingsGetterWithLLM(WbSettingsGetter):

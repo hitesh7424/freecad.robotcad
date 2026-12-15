@@ -110,7 +110,7 @@ def _get_xmls_and_export_meshes(
         obj,
         urdf_function,
         placement,
-        package_parent: [Path | str] = Path(),
+        package_directory: [Path | str] = Path(),
         package_name: str = '',
 ) -> list[et.Element]:
     """
@@ -122,9 +122,8 @@ def _get_xmls_and_export_meshes(
     - urdf_function: {urdf_visual_from_object, urdf_collision_from_object}
     - placement: placement of the object relative to the joint
                  (MountedPlacement)
-    - package_parent: where to find the ROS package
-    - package_name: name of the ROS package, also name of the directory where
-                    to save the package.
+    - package_directory: directory for the generated files
+    - package_name: name of the ROS package used in mesh URIs.
 
     """
     export_data: list[XmlForExport] = urdf_function(
@@ -146,10 +145,7 @@ def _get_xmls_and_export_meshes(
             if not any_with_volume_inside:
                 continue
         if not is_primitive(export_datum.object):
-            mesh_path = (
-                package_parent / package_name
-                / 'meshes' / export_datum.mesh_filename
-            )
+            mesh_path = Path(package_directory) / 'meshes' / export_datum.mesh_filename
             save_mesh_dae(export_datum.object, mesh_path)
         xmls.append(export_datum.xml)
     return xmls
@@ -757,17 +753,15 @@ class LinkProxy(ProxyBase):
 
     def export_urdf(
         self,
-        package_parent: Path,
+        package_directory: Path,
         package_name: [Path | str],
     ) -> et.ElementTree:
         """Return the xml for this link.
 
         Parameters
         ----------
-        - package_parent: the parent directory of the package where the URDF
-                          will be saved.
-        - package_name: the name of the exported package (also the name of the
-                        directory).
+        - package_directory: directory where the generated files are saved.
+        - package_name: the ROS package name used in mesh URIs.
 
         """
 
@@ -779,7 +773,7 @@ class LinkProxy(ProxyBase):
                     obj,
                     urdf_visual_from_object,
                     self.link.MountedPlacement,
-                    package_parent,
+                    package_directory,
                     package_name,
             ):
                 link_xml.append(xml)
@@ -788,7 +782,7 @@ class LinkProxy(ProxyBase):
                     obj,
                     urdf_collision_from_object,
                     self.link.MountedPlacement,
-                    package_parent,
+                    package_directory,
                     package_name,
             ):
                 link_xml.append(xml)

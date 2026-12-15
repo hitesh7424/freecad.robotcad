@@ -10,12 +10,14 @@ from __future__ import annotations
 import re
 import threading
 import time
+from pathlib import Path
 from typing import Optional, Callable
 
 import FreeCAD as fc
 import FreeCADGui as fcgui
 from freecad.cross.urdf_loader import UrdfLoader
-from freecad.cross.wb_utils import MOD_PATH
+from freecad.cross.wb_utils import MOD_PATH, ros_name
+from .. import wb_globals
 
 try:
     from PySide import QtCore, QtGui, QtWidgets
@@ -467,10 +469,17 @@ class RobotGenerationDialog(QtWidgets.QDialog):
             
             if robot and not report_has_errors:
                 self.log_text.appendPlainText(f"Robot '{robot.Label}' created successfully")
-                
+
+                # Assign the workbench ROS workspace and default package name
+                ws = wb_globals.g_ros_workspace.expanduser()
+                if ws != Path() and hasattr(robot, 'ROSWorkspace'):
+                    robot.ExportTo = 'Workspace'
+                    robot.ROSWorkspace = str(ws.absolute())
+                    if hasattr(robot, 'PackageName') and not robot.PackageName.strip():
+                        robot.PackageName = robot.Proxy._default_package_name(ros_name(robot))
+                    self.log_text.appendPlainText(f"Set ROS Workspace to {robot.ROSWorkspace}")
+
                 # Set ABS-Generic material to the robot
-                import os
-                from pathlib import Path
                 abs_material_path = MOD_PATH / 'resources' / 'materials' / 'Standard' / 'Thermoplast' / 'ABS-Generic.FCMat'
                 abs_material_path = str(abs_material_path)
                 robot.MaterialCardName = "ABS-Generic"

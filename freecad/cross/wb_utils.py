@@ -620,42 +620,12 @@ def remove_ros_workspace(path) -> str:
 
 def export_templates(
         template_files: list[str],
-        package_parent: [Path | str],
+        package_directory: Path | str,
         **keys: SupportsStr,
 ) -> None:
-    """Export generated files.
-
-    Parameters
-    ----------
-
-    - template_files: list of files to export, relative to
-                      `RESOURCES_PATH/templates`, where RESOURCES_PATH is the
-                      directory `resources` of this workbench.
-    - package_name: the directory containing the directory called
-                    `package_name`, usually "$ROS_WORKSPACE/src".
-    - keys: dictionary of replacement string in templates.
-            - package_name (compulsory): name of the ROS package and its containing
-                                         directory.
-            - urdf_file: name of the URDF/xacro file without directory.
-                         Used in `launch/display.launch.py`.
-            - fixed_frame: parameter "Global Options / Fixed Frame" in RViz.
-
-    """
-    try:
-        package_name: str = keys['package_name']
-    except KeyError:
-        raise RuntimeError('Parameter "package_name" must be given')
-
-    package_parent = Path(package_parent)
-
-    try:
-        meshes_dir
-    except NameError:
-        meshes_dir = (
-            'meshes '
-            if _has_meshes_directory(package_parent, package_name)
-            else ''
-        )
+    """Write generated templates to the given ROS package directory."""
+    package_name = keys['package_name']
+    package_directory = Path(package_directory)
 
     for f in template_files:
         template_file_path = RESOURCES_PATH / 'templates' / f
@@ -682,7 +652,7 @@ def export_templates(
             else:
                 f = rel
 
-        output_path = package_parent / package_name / f
+        output_path = package_directory / f
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(txt)
 
@@ -700,15 +670,6 @@ def has_cross_type(obj: DO, type_: str) -> bool:
     if not hasattr(obj.Proxy, 'Type'):
         return False
     return obj.Proxy.Type == type_
-
-
-def _has_meshes_directory(
-        package_parent: [Path | str],
-        package_name: str,
-) -> bool:
-    """Return True if the directory "meshes" exists in the package."""
-    meshes_directory = Path(package_parent) / package_name / 'meshes'
-    return meshes_directory.exists()
 
 
 def is_selected_from_lambda(

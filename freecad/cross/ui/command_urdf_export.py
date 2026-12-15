@@ -138,7 +138,7 @@ class _UrdfExportCommand:
                 if hasattr(obj, 'Proxy'):
                     temp_dir = tempfile.TemporaryDirectory(prefix='cross-')
                     package_path = Path(temp_dir.name)
-                    xmls.append(obj.Proxy.export_urdf(package_path, 'package_name'))
+                    xmls.append(obj.Proxy.export_urdf(package_path / 'package_name', 'package_name'))
                     if list(package_path.iterdir()):
                         # Non empty directory.
                         xmls.append(

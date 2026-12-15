@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from math import radians
 import os
+import re
 import shutil
 from typing import ForwardRef, List, Optional, Union, cast
 import xml.etree.ElementTree as et
@@ -35,7 +36,6 @@ from .freecad_utils import warn
 from .freecad_utils import is_link as is_fc_link
 from .freecad_utils import get_first_not_assembly
 from .gui_utils import tr
-from .ros.utils import split_package_path
 from .ui.file_overwrite_confirmation_dialog import FileOverwriteConfirmationDialog
 from .urdf_utils import xml_comment_element
 from .utils import get_valid_filename, replace_substring_in_keys
@@ -53,7 +53,6 @@ from .wb_utils import get_joints
 from .wb_utils import get_links
 from .wb_utils import get_controllers
 from .wb_utils import get_broadcasters
-from .wb_utils import get_rel_and_abs_path
 from .wb_utils import get_valid_urdf_name
 from .wb_utils import get_vacuum_grippers
 from .wb_utils import is_joint
@@ -62,9 +61,7 @@ from .wb_utils import is_controller
 from .wb_utils import is_broadcaster
 from .wb_utils import is_controllers_template_for_param_mapping
 from .wb_utils import joint_quantities_from_si_units
-from .wb_utils import remove_ros_workspace
 from .wb_utils import ros_name
-from .wb_utils import _has_meshes_directory
 from .wb_utils import get_urdf_path
 from .wb_utils import git_init_submodules
 from xml.dom.minidom import parseString
@@ -231,7 +228,10 @@ class RobotProxy(ProxyBase):
         super().__init__(
             'robot', [
                 'CreatedObjects',
-                'OutputPath',
+                'ExportTo',
+                'ROSWorkspace',
+                'CustomFolder',
+                'PackageName',
                 'MaterialCardName',
                 'MaterialCardPath',
                 'MaterialDensity',
@@ -324,11 +324,7 @@ class RobotProxy(ProxyBase):
         # Managed in self.reset_group().
         obj.setPropertyStatus('Group', 'ReadOnly')
 
-        add_property(
-            obj, 'App::PropertyPath', 'OutputPath', 'Export',
-            'The path to the ROS package to export files to,'
-            ' relative to $ROS_WORKSPACE/src',
-        )
+        self._init_export_properties(obj)
 
         add_property(
                 obj,
@@ -400,6 +396,56 @@ class RobotProxy(ProxyBase):
             'Base', 'Placement',
         )
 
+    @staticmethod
+    def _default_package_name(name: str) -> str:
+        name = re.sub(r'[^a-z0-9_]+', '_', name.lower()).strip('_')
+        if not name:
+            return 'robot'
+        return name if name[0].isalpha() else f'robot_{name}'
+
+    def _init_export_properties(self, obj: CrossRobot) -> None:
+        migrate = 'ExportTo' not in obj.PropertiesList and 'OutputPath' in obj.PropertiesList
+        add_property(
+            obj, 'App::PropertyEnumeration', 'ExportTo', 'Export',
+            'Export to a ROS workspace or directly into a custom folder.',
+            ['Workspace', 'Custom Folder'],
+        )
+        add_property(
+            obj, 'App::PropertyPath', 'ROSWorkspace', 'Export',
+            'Root of this robot’s ROS workspace. Exports go into src/<package name>.',
+        )
+        add_property(
+            obj, 'App::PropertyPath', 'CustomFolder', 'Export',
+            'Folder to write the package files directly into.',
+        )
+        add_property(
+            obj, 'App::PropertyString', 'PackageName', 'Export',
+            'ROS package name. Clear it to use the current robot name.',
+            self._default_package_name(ros_name(obj)),
+        )
+        if migrate:
+            workspace = wb_globals.g_ros_workspace.expanduser()
+            if workspace != Path():
+                obj.ROSWorkspace = str(workspace.absolute())
+            old_path = Path(obj.OutputPath).expanduser()
+            if old_path != Path():
+                old_name = old_path.name
+                obj.PackageName = self._default_package_name(old_name)
+                if old_path.is_absolute() or old_path != Path(obj.PackageName):
+                    obj.ExportTo = 'Custom Folder'
+                    if not old_path.is_absolute() and workspace != Path():
+                        old_path = workspace.absolute() / 'src' / old_path
+                    obj.CustomFolder = str(old_path)
+        if 'OutputPath' in obj.PropertiesList:
+            obj.setPropertyStatus('OutputPath', ['Hidden', 'ReadOnly'])
+        self._update_export_editor_modes(obj)
+
+    @staticmethod
+    def _update_export_editor_modes(obj: CrossRobot) -> None:
+        workspace_mode = obj.ExportTo == 'Workspace'
+        obj.setEditorMode('ROSWorkspace', 0 if workspace_mode else 1)
+        obj.setEditorMode('CustomFolder', 1 if workspace_mode else 0)
+
     def execute(self, obj: CrossRobot) -> None:
         self._cleanup_group()
         self.set_joint_enum()
@@ -434,10 +480,8 @@ class RobotProxy(ProxyBase):
             self._broadcasters = None
             if not self._suppress_execute:
                 self.execute(obj)
-        if prop == 'OutputPath':
-            rel_path = remove_ros_workspace(obj.OutputPath)
-            if rel_path != obj.OutputPath:
-                obj.OutputPath = rel_path
+        if prop == 'ExportTo':
+            self._update_export_editor_modes(obj)
         if prop == 'Placement':
             self.compute_poses()
         if prop == 'GenerateCodeForRosVersion':
@@ -1045,62 +1089,74 @@ class RobotProxy(ProxyBase):
                     )
         return None
 
+    def get_export_destination(self) -> tuple[Path, str]:
+        """Return the package directory and ROS package name."""
+        robot = self.robot
+        package_name = robot.PackageName.strip() or self._default_package_name(ros_name(robot))
+        if not re.fullmatch(r'[a-z][a-z0-9_]*', package_name):
+            raise ValueError(tr('Package Name must start with a lowercase letter and contain only lowercase letters, digits, and underscores.'))
+
+        workspace = Path(robot.ROSWorkspace).expanduser()
+        if robot.ExportTo == 'Workspace':
+            if not workspace.is_absolute():
+                raise ValueError(tr('Set ROS Workspace to the full path of a workspace in the robot’s Export properties.'))
+            folder = workspace / 'src' / package_name
+        else:
+            folder = Path(robot.CustomFolder).expanduser()
+            if not folder.is_absolute():
+                # Older documents could store the destination relative to the workbench workspace.
+                if (robot.CustomFolder != getattr(robot, 'OutputPath', None)
+                        or folder == Path() or wb_globals.g_ros_workspace == Path()):
+                    raise ValueError(tr('Set Custom Folder to the full path of an output folder in the robot’s Export properties.'))
+                folder = wb_globals.g_ros_workspace.expanduser() / 'src' / folder
+
+        folder = folder.resolve()
+        if folder.exists() and not folder.is_dir():
+            raise ValueError(tr(f'Export destination is not a directory: {folder}'))
+        return folder, package_name
+
     def export_urdf(self, interactive: bool = False) -> Optional[et.Element]:
         """Export the robot as URDF, writing files."""
         if not self.is_execute_ready():
             return None
-        if not self.robot.OutputPath:
-            self.robot.OutputPath = get_valid_urdf_name(ros_name(self.robot))
-        p, output_path = get_rel_and_abs_path(self.robot.OutputPath)
-        if not wb_globals.g_ros_workspace.name:
-            warn(tr('ROS workspace is not set. Export cancelled.'), True)
-            return None
-        if p != self.robot.OutputPath:
-            self.robot.OutputPath = p
 
-        output_path = output_path.resolve()
-        package_name = output_path.name
-        project_path = output_path.parent
-        description_package_path = output_path
-
-        if interactive and fc.GuiUp:
-            while output_path.exists():
-                msg = QMessageBox()
-                msg.setWindowTitle(tr('Package already exists'))
-                msg.setIcon(QMessageBox.Question)
-                msg.setText(
-                    tr(f"Package '{package_name}' already exists at:\n{output_path}\n\n"
-                       "Do you want to overwrite it or rename the package?"),
+        while True:
+            try:
+                description_package_path, package_name = self.get_export_destination()
+                has_files = (
+                    interactive and fc.GuiUp and description_package_path.is_dir()
+                    and next(description_package_path.iterdir(), None) is not None
                 )
-                overwrite_btn = msg.addButton(tr('Overwrite'), QMessageBox.AcceptRole)
-                rename_btn = msg.addButton(tr('Rename'), QMessageBox.ActionRole)
-                cancel_btn = msg.addButton(tr('Cancel'), QMessageBox.RejectRole)
-                msg.setDefaultButton(overwrite_btn)
-                msg.exec_()
-                clicked = msg.clickedButton()
-                if clicked == overwrite_btn:
-                    break
-                if clicked == rename_btn:
-                    new_name, ok = QInputDialog.getText(
-                        None,
-                        tr('Rename package'),
-                        tr('Enter new ROS package name:'),
-                        text=package_name,
-                    )
-                    if not ok or not new_name.strip():
-                        return None
-                    new_pkg = get_valid_urdf_name(new_name.strip())
-                    self.robot.OutputPath = new_pkg
-                    _, new_abs = get_rel_and_abs_path(
-                        self.robot.OutputPath,
-                        ask_user_fill_workspace=False,
-                    )
-                    output_path = new_abs.resolve()
-                    package_name = output_path.name
-                    project_path = output_path.parent
-                    description_package_path = output_path
-                else:
-                    return None
+            except (OSError, ValueError, RuntimeError) as exc:
+                warn(str(exc), interactive)
+                return None
+            if not has_files:
+                break
+
+            msg = QMessageBox()
+            msg.setWindowTitle(tr('Export folder contains files'))
+            msg.setIcon(QMessageBox.Question)
+            msg.setText(tr(f"Export '{package_name}' to {description_package_path}?\n\n"
+                           "Generated files may overwrite existing files."))
+            overwrite_btn = msg.addButton(tr('Overwrite'), QMessageBox.AcceptRole)
+            rename_btn = None
+            if self.robot.ExportTo == 'Workspace':
+                rename_btn = msg.addButton(tr('Rename package'), QMessageBox.ActionRole)
+            cancel_btn = msg.addButton(tr('Cancel'), QMessageBox.RejectRole)
+            msg.setDefaultButton(cancel_btn)
+            msg.exec_()
+            clicked = msg.clickedButton()
+            if clicked == overwrite_btn:
+                break
+            if rename_btn is None or clicked != rename_btn:
+                return None
+            new_name, ok = QInputDialog.getText(
+                None, tr('Rename package'), tr('Enter new ROS package name:'),
+                text=package_name,
+            )
+            if not ok or not new_name.strip():
+                return None
+            self.robot.PackageName = self._default_package_name(new_name.strip())
 
         build_type = getattr(self.robot, 'BuildType', 'ament_cmake')
         if build_type == 'ament_python':
@@ -1157,7 +1213,7 @@ class RobotProxy(ProxyBase):
                         True,
                     )
                     return
-                xml.append(link.Proxy.export_urdf(project_path, package_name))
+                xml.append(link.Proxy.export_urdf(description_package_path, package_name))
                 step += 1
                 if progress_bar is not None:
                     progress_bar.setValue(step)
@@ -1194,7 +1250,7 @@ class RobotProxy(ProxyBase):
 
             meshes_dir = (
                 'meshes '
-                if _has_meshes_directory(Path(project_path), package_name)
+                if (description_package_path / 'meshes').is_dir()
                 else ''
             )
 
@@ -1213,7 +1269,7 @@ class RobotProxy(ProxyBase):
                 QtCore.QCoreApplication.processEvents()
             export_templates(
                 template_files,
-                project_path,
+                description_package_path,
                 meshes_dir=meshes_dir,
                 package_name=package_name,
                 urdf_file=urdf_file,
@@ -1237,7 +1293,8 @@ class RobotProxy(ProxyBase):
             if progress_bar is not None:
                 progress_bar.deleteLater()
 
-        self.copy_custom_worlds(description_package_path / 'worlds')
+        if interactive and fc.GuiUp:
+            self.copy_custom_worlds(description_package_path / 'worlds')
 
         return xml
     

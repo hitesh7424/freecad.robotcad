@@ -1,3 +1,15 @@
+# RobotCAD — Release v12.15.0
+
+**Date:** 2026-12-15
+
+## New features
+
+- **Per-robot Export parameters (`freecad/cross/robot_proxy.py`, `freecad/cross/robot.py`):** Added `ExportTo` (`Workspace` / `Custom Folder`), `ROSWorkspace`, `CustomFolder`, and `PackageName` (defaulting to the sanitized robot name) directly on the Robot object, enabling multi-robot exports to separate workspaces or custom folders.
+- **AI generator workspace integration (`freecad/cross/ui/generate_robot_by_text.py`):** `GenerateRobotByText` now automatically sets the generated robot's `ROSWorkspace`, `ExportTo = 'Workspace'`, and `PackageName` from Workbench Settings.
+- **Expanded LLM provider support (`freecad/cross/LLM_providers.py`, `freecad/cross/ui/command_wb_settings.py`):** Added direct support for **OpenAI (ChatGPT)**, **Google (Gemini)**, and **Anthropic (Claude)** alongside OpenRouter, Ollama, and RouterAI in LLM Provider Settings.
+
+---
+
 # RobotCAD — Release v12.14.0
 
 **Date:** 2026-12-15

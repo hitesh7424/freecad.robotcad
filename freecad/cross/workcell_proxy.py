@@ -295,7 +295,7 @@ class WorkcellProxy(ProxyBase):
         save_xml(robot_et, urdf_path)
         export_templates(
             template_files,
-            package_parent,
+            package_parent / package_name,
             package_name=package_name,
             urdf_file=urdf_file,
             fixed_frame=workcell_root_link,
