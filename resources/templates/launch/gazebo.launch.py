@@ -80,6 +80,8 @@ def generate_launch_description():
     use_px4_arg = DeclareLaunchArgument('use_px4', default_value='false')
     use_sverk = LaunchConfiguration('use_sverk')
     use_sverk_arg = DeclareLaunchArgument('use_sverk', default_value='false')
+    use_ekf = LaunchConfiguration('use_ekf')
+    use_ekf_arg = DeclareLaunchArgument('use_ekf', default_value='{use_ekf_default}')
 
     robot_state_publisher = IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
@@ -134,6 +136,15 @@ def generate_launch_description():
         output='screen'
     )
 
+    ekf_node = Node(
+        package='{package_name}',
+        executable='ekf_fusion_node.py',
+        name='ekf_fusion_node',
+        condition=IfCondition(use_ekf),
+        parameters=[{{'use_sim_time': use_sim_time, 'base_frame': '{ekf_base_frame}'}}],
+        output='screen',
+    )
+
     # Sverk offboard_control
     offboard_control = Node(
         package='offboard_control',
@@ -166,6 +177,7 @@ def generate_launch_description():
         use_rviz_arg,
         use_px4_arg,
         use_sverk_arg,
+        use_ekf_arg,
         gazebo_world_launch_arg,
         DeclareLaunchArgument('spawn_x', default_value='{spawn_x}'),
         DeclareLaunchArgument('spawn_y', default_value='{spawn_y}'),
@@ -179,6 +191,7 @@ def generate_launch_description():
         spawn,
         gz_bridge_parameter,
         *([gz_bridge_camera] if camera_topics else []),
+        ekf_node,
         offboard_control,
         px4,
     ])

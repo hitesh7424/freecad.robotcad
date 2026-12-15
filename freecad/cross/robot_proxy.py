@@ -572,6 +572,11 @@ class RobotProxy(ProxyBase):
             True,
         )
         add_property(
+            obj, 'App::PropertyBool', 'AutoStartEkf', 'Gazebo',
+            'Automatically run ekf_fusion_node.py in gazebo.launch.py to fuse /wheel/odom + /imu into drift-corrected /odom and /tf.',
+            True,
+        )
+        add_property(
             obj, 'App::PropertyStringList', 'GazeboGuiPlugins', 'Gazebo',
             'Gazebo GUI plugins to include in exported world SDF (right-click Robot -> Configure Gazebo & RViz Panels).',
             list(gazebo_extras.DEFAULT_GAZEBO_GUI_PLUGINS),
@@ -1610,6 +1615,7 @@ if __name__ == '__main__':
                 enable_imu=bool(getattr(self.robot, 'EnableGazeboImu', True)),
             )
 
+            auto_ekf = bool(getattr(self.robot, 'AutoStartEkf', True))
             robot_controllers_yaml = self.get_robot_controllers_yaml()
             motion_xml, motion_bridges = motion_systems(
                 robot_controllers_yaml, {
@@ -1620,7 +1626,10 @@ if __name__ == '__main__':
                         'velocity': j.Velocity * 0.001 if j.Type == 'prismatic' else radians(j.Velocity),
                     } for j in joints
                 },
-                get_valid_urdf_name(ros_name(root_link)), self._get_gz_msgs_prefix(),
+                get_valid_urdf_name(ros_name(root_link)),
+                self._get_gz_msgs_prefix(),
+                raw_odom_topic='/wheel/odom' if auto_ekf else '/odom',
+                raw_tf_topic='/wheel/tf' if auto_ekf else '/tf',
             )
             for b in extra_sensor_bridges:
                 if b not in motion_bridges:
@@ -1670,6 +1679,8 @@ if __name__ == '__main__':
                 spawn_y=str(getattr(self.robot, 'SpawnY', 0.0)),
                 spawn_z=str(getattr(self.robot, 'SpawnZ', 0.15)),
                 spawn_yaw=f'{spawn_yaw_rad:.6g}',
+                use_ekf_default=('true' if auto_ekf else 'false'),
+                ekf_base_frame=('base_footprint' if getattr(self.robot, 'AddBaseFootprint', True) else get_valid_urdf_name(ros_name(root_link))),
             )
             self._finalize_gazebo_world_and_demo(
                 description_package_path,

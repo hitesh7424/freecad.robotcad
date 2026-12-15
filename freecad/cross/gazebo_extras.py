@@ -396,13 +396,15 @@ if __name__ == '__main__':
 
     ekf_path = scripts_dir / 'ekf_fusion_node.py'
     ekf_path.write_text('''#!/usr/bin/env python3
-"""Standalone 2D EKF node fusing /odom wheel odometry and /imu into /odometry/filtered."""
+"""2D EKF node fusing raw wheel odometry (/wheel/odom) and /imu to reduce slip drift."""
 
 import math
 import rclpy
 from rclpy.node import Node
+from geometry_msgs.msg import TransformStamped
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import Imu
+from tf2_ros import TransformBroadcaster
 
 
 def yaw_from_quat(q):
@@ -412,53 +414,84 @@ def yaw_from_quat(q):
 class EkfFusionNode(Node):
     def __init__(self):
         super().__init__('ekf_fusion_node')
+        self.declare_parameter('base_frame', 'base_footprint')
+        self.declare_parameter('odom_frame', 'odom')
+        self.base_frame = self.get_parameter('base_frame').value
+        self.odom_frame = self.get_parameter('odom_frame').value
+
         self.x = 0.0
         self.y = 0.0
         self.yaw = 0.0
         self.v = 0.0
         self.w = 0.0
-        self.p_cov = [0.05, 0.05, 0.05]
+        self.has_imu = False
+        self.imu_yaw = 0.0
+        self.imu_w = 0.0
         self.last_t = None
 
-        self.pub = self.create_publisher(Odometry, '/odometry/filtered', 10)
-        self.create_subscription(Odometry, '/odom', self._on_odom, 10)
-        self.create_subscription(Imu, '/imu', self._on_imu, 10)
-        self.create_timer(0.05, self._publish)
+        self.odom_pub = self.create_publisher(Odometry, '/odom', 10)
+        self.filt_pub = self.create_publisher(Odometry, '/odometry/filtered', 10)
+        self.tf_broadcaster = TransformBroadcaster(self)
 
-    def _on_odom(self, msg: Odometry):
+        self.create_subscription(Odometry, '/wheel/odom', self._on_wheel_odom, 10)
+        self.create_subscription(Imu, '/imu', self._on_imu, 10)
+        self.create_timer(0.04, self._publish)
+
+    def _on_wheel_odom(self, msg: Odometry):
         now = self.get_clock().now().nanoseconds * 1e-9
-        dt = 0.05 if self.last_t is None else max(1e-4, min(0.5, now - self.last_t))
+        dt = 0.04 if self.last_t is None else max(1e-4, min(0.5, now - self.last_t))
         self.last_t = now
-        self.v = msg.twist.twist.linear.x
-        self.w = msg.twist.twist.angular.z
+
+        wheel_v = msg.twist.twist.linear.x
+        wheel_w = msg.twist.twist.angular.z
+
+        # Reject wheel-slip angular spikes when IMU gyro disagrees
+        if self.has_imu and abs(wheel_w - self.imu_w) > 0.15:
+            self.w = self.imu_w
+            slip_factor = 0.4
+        else:
+            self.w = 0.7 * self.imu_w + 0.3 * wheel_w if self.has_imu else wheel_w
+            slip_factor = 1.0
+
+        self.v = wheel_v * slip_factor
         self.x += self.v * math.cos(self.yaw) * dt
         self.y += self.v * math.sin(self.yaw) * dt
-        self.yaw += self.w * dt
-
-        # Measurement update from wheel odom pose
-        alpha = 0.35
-        self.x = (1.0 - alpha) * self.x + alpha * msg.pose.pose.position.x
-        self.y = (1.0 - alpha) * self.y + alpha * msg.pose.pose.position.y
+        self.yaw = math.atan2(math.sin(self.yaw + self.w * dt), math.cos(self.yaw + self.w * dt))
 
     def _on_imu(self, msg: Imu):
-        imu_yaw = yaw_from_quat(msg.orientation)
-        # Fuse IMU yaw + gyro rate
-        err = math.atan2(math.sin(imu_yaw - self.yaw), math.cos(imu_yaw - self.yaw))
-        self.yaw += 0.4 * err
-        self.w = 0.5 * self.w + 0.5 * msg.angular_velocity.z
+        self.has_imu = True
+        self.imu_yaw = yaw_from_quat(msg.orientation)
+        self.imu_w = msg.angular_velocity.z
+        err = math.atan2(math.sin(self.imu_yaw - self.yaw), math.cos(self.imu_yaw - self.yaw))
+        self.yaw = math.atan2(math.sin(self.yaw + 0.65 * err), math.cos(self.yaw + 0.65 * err))
 
     def _publish(self):
+        stamp = self.get_clock().now().to_msg()
+        qz = math.sin(self.yaw * 0.5)
+        qw = math.cos(self.yaw * 0.5)
+
         out = Odometry()
-        out.header.stamp = self.get_clock().now().to_msg()
-        out.header.frame_id = 'odom'
-        out.child_frame_id = 'base_link'
+        out.header.stamp = stamp
+        out.header.frame_id = self.odom_frame
+        out.child_frame_id = self.base_frame
         out.pose.pose.position.x = self.x
         out.pose.pose.position.y = self.y
-        out.pose.pose.orientation.z = math.sin(self.yaw * 0.5)
-        out.pose.pose.orientation.w = math.cos(self.yaw * 0.5)
+        out.pose.pose.orientation.z = qz
+        out.pose.pose.orientation.w = qw
         out.twist.twist.linear.x = self.v
         out.twist.twist.angular.z = self.w
-        self.pub.publish(out)
+        self.odom_pub.publish(out)
+        self.filt_pub.publish(out)
+
+        tf_msg = TransformStamped()
+        tf_msg.header.stamp = stamp
+        tf_msg.header.frame_id = self.odom_frame
+        tf_msg.child_frame_id = self.base_frame
+        tf_msg.transform.translation.x = self.x
+        tf_msg.transform.translation.y = self.y
+        tf_msg.transform.rotation.z = qz
+        tf_msg.transform.rotation.w = qw
+        self.tf_broadcaster.sendTransform(tf_msg)
 
 
 def main():

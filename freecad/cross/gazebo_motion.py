@@ -4,7 +4,14 @@ from math import isfinite
 from xml.etree import ElementTree as ET
 
 
-def motion_systems(config, joints, base_link, msgs='gz.msgs'):
+def motion_systems(
+    config,
+    joints,
+    base_link,
+    msgs='gz.msgs',
+    raw_odom_topic='/odom',
+    raw_tf_topic='/tf',
+):
     """Return model plugins and directional ROS bridge arguments."""
     gazebo = ET.Element('gazebo')
     bridges = []
@@ -34,13 +41,13 @@ def motion_systems(config, joints, base_link, msgs='gz.msgs'):
             plugin('diff-drive', 'DiffDrive', [
                 *(('left_joint', j) for j in left), *(('right_joint', j) for j in right),
                 ('wheel_radius', radius), ('wheel_separation', spacing),
-                ('topic', '/cmd_vel'), ('odom_topic', '/odom'), ('tf_topic', '/tf'),
+                ('topic', '/cmd_vel'), ('odom_topic', raw_odom_topic), ('tf_topic', raw_tf_topic),
                 ('frame_id', params.get('odom_frame_id') or 'odom'),
                 ('child_frame_id', params.get('base_frame_id') or base_link),
             ])
             bridges.extend(['/cmd_vel@geometry_msgs/msg/Twist]' + msgs + '.Twist',
-                            '/odom@nav_msgs/msg/Odometry[' + msgs + '.Odometry',
-                            '/tf@tf2_msgs/msg/TFMessage[' + msgs + '.Pose_V'])
+                            f'{raw_odom_topic}@nav_msgs/msg/Odometry[' + msgs + '.Odometry',
+                            f'{raw_tf_topic}@tf2_msgs/msg/TFMessage[' + msgs + '.Pose_V'])
         elif (entry.get('type') == 'forward_command_controller/ForwardCommandController'
               and params.get('interface_name') == 'position'):
             for joint in params.get('joints', []):
