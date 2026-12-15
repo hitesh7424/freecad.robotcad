@@ -9,6 +9,7 @@ import FreeCADGui as fcgui
 from freecad.cross.freecadgui_utils import get_sorted_concated_names
 from freecad.cross.freecadgui_utils import refresh_objects_trees
 
+from .deep_copy import display_color
 from .freecad_utils import ProxyBase, is_body, volume_mm3
 from .freecad_utils import add_property
 from .freecad_utils import error
@@ -144,6 +145,12 @@ def _get_xmls_and_export_meshes(
             # dont create visuals and meshes for empty App::Part
             if not any_with_volume_inside:
                 continue
+        if urdf_function is urdf_visual_from_object:
+            color = display_color(export_datum.object)
+            if color:
+                material = et.SubElement(export_datum.xml, 'material', name='rgb_' + '_'.join(
+                    str(round(c * 255)) for c in color))
+                et.SubElement(material, 'color', rgba=' '.join(str(c) for c in (*color, 1.0)))
         if not is_primitive(export_datum.object):
             mesh_path = Path(package_directory) / 'meshes' / export_datum.mesh_filename
             save_mesh_dae(export_datum.object, mesh_path)
@@ -252,6 +259,10 @@ class LinkProxy(ProxyBase):
             ' collision elements, optional',
         )
 
+        add_property(
+            obj, 'App::PropertyFloat', 'GazeboFriction', 'Simulation',
+            'Coulomb friction for the link collisions. Negative uses the simulator default.', -1.0,
+        )
         add_property(
             obj, 'App::PropertyQuantity', 'Mass', 'Inertial Parameters',
             'Mass of the link',

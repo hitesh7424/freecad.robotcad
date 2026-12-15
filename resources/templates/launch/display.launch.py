@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import launch
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
 from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
@@ -25,6 +25,7 @@ def generate_launch_description():
                 'description.launch.py',
             ]),
         ]),
+        condition=IfCondition(LaunchConfiguration('start_description')),
         launch_arguments={{
             'use_sim_time': use_sim_time,
             'use_ros2_control': use_ros2_control,
@@ -86,8 +87,12 @@ def generate_launch_description():
             default_value='false',
             description='Include ros2_control configuration in URDF'
         ),
-        joint_state_publisher_node,
-        joint_state_publisher_gui_node,
+        DeclareLaunchArgument('start_description', default_value='true'),
+        DeclareLaunchArgument('start_joint_publisher', default_value='true'),
+        GroupAction(
+            actions=[joint_state_publisher_node, joint_state_publisher_gui_node],
+            condition=IfCondition(LaunchConfiguration('start_joint_publisher')),
+        ),
         robot_state_publisher_node,
         rviz_node,
     ])

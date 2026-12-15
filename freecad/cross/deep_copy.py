@@ -21,6 +21,24 @@ MeshFeature = DO  # TypeId == 'Mesh::Feature'.
 DOList = Iterable[DO]
 
 
+def display_color(obj):
+    """Resolve the solid's display color through RobotCAD parts and FreeCAD links."""
+    view = getattr(obj, 'ViewObject', None)
+    if view is None:
+        return None
+    if is_link(obj) and not getattr(view, 'OverrideMaterial', False):
+        return display_color(obj.LinkedObject)
+    if is_part(obj):
+        colors = {display_color(child) for child in obj.Group
+                  if hasattr(child, 'Shape') and not child.Shape.isNull()}
+        colors.discard(None)
+        if len(colors) == 1:
+            return colors.pop()
+    if hasattr(view, 'ShapeColor'):
+        return tuple(view.ShapeColor[:3])
+    return None
+
+
 def deep_copy_object(
         obj: DO,
         doc: Optional[fc.Document] = None,

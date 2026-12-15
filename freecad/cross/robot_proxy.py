@@ -22,6 +22,7 @@ from PySide.QtWidgets import QMenu
 from PySide.QtWidgets import QMessageBox
 from PySide import QtCore, QtGui
 from freecad.cross.freecadgui_utils import ask_confirmation, get_progress_bar # FreeCAD's PySide
+from .gazebo_motion import motion_systems
 from .mass_properties import apply_custom_weight
 from . import wb_globals
 
@@ -1247,7 +1248,13 @@ class RobotProxy(ProxyBase):
                         True,
                     )
                     return
-                xml.append(link.Proxy.export_urdf(description_package_path, package_name))
+                link_xml = link.Proxy.export_urdf(description_package_path, package_name)
+                xml.append(link_xml)
+                friction = getattr(link, 'GazeboFriction', -1.0)
+                if friction >= 0:
+                    surface = et.SubElement(xml, 'gazebo', reference=link_xml.get('name'))
+                    for coefficient in ('mu1', 'mu2'):
+                        et.SubElement(surface, coefficient).text = str(friction)
                 step += 1
                 if progress_bar is not None:
                     progress_bar.setValue(step)
@@ -1296,6 +1303,17 @@ class RobotProxy(ProxyBase):
             sensors_urdf = self.get_sensors_xml()
 
             robot_controllers_yaml = self.get_robot_controllers_yaml()
+            motion_xml, motion_bridges = motion_systems(
+                robot_controllers_yaml, {
+                    get_valid_urdf_name(ros_name(j)): {
+                        'stiffness': getattr(j, 'GazeboPositionStiffness', 0.0),
+                        'damping': getattr(j, 'GazeboPositionDamping', 0.0),
+                        'effort': j.Effort,
+                        'velocity': j.Velocity * 0.001 if j.Type == 'prismatic' else radians(j.Velocity),
+                    } for j in joints
+                },
+                get_valid_urdf_name(ros_name(root_link)), self._get_gz_msgs_prefix(),
+            )
             save_yaml(robot_controllers_yaml, description_package_path / 'config' / f'{controllers_config_file_name}')
 
             save_xml(xml, urdf_path)
@@ -1311,6 +1329,9 @@ class RobotProxy(ProxyBase):
                 xacro_wrapper_file=xacro_wrapper_file,
                 sensors_file=sensors_file,
                 sensors_urdf=sensors_urdf,
+                motion_xml=motion_xml,
+                motion_bridges=''.join('\n            ' + repr(arg) + ',' for arg in motion_bridges),
+                simulated_joint_states=bool(motion_bridges),
                 robot_name=robot_name,
                 cameras_topics_comma_sep=self.get_sensors_topics_by_types(sensor_types = ['camera','depth_camera','wideanglecamera','rgbd_camera','thermal_camera']),
                 sensors_bridge_args=self.get_sensors_bridge_args(),

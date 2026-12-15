@@ -1,3 +1,11 @@
+# RobotCAD — Release v12.17.0
+
+- Preserve FreeCAD body colors in exported URDF visuals and Collada meshes for RViz and Gazebo.
+
+- Gazebo exports connect a configured differential drive and position-command joints to ROS topics and publish simulated joint states. Simulation launch accepts headless and spawn-pose arguments. Link collision friction is configurable.
+
+---
+
 # RobotCAD — Release v12.16.0
 
 **Date:** 2026-12-15

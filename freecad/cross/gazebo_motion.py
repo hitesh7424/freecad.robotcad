@@ -1,0 +1,67 @@
+"""Translate supported controller descriptions into Gazebo Sim systems."""
+
+from math import isfinite
+from xml.etree import ElementTree as ET
+
+
+def motion_systems(config, joints, base_link, msgs='gz.msgs'):
+    """Return model plugins and directional ROS bridge arguments."""
+    gazebo = ET.Element('gazebo')
+    bridges = []
+    controllers = config.get('controller_manager', {}).get('ros__parameters', {})
+
+    def plugin(filename, name, parameters):
+        element = ET.SubElement(gazebo, 'plugin', filename='gz-sim-' + filename + '-system',
+                                name='gz::sim::systems::' + name)
+        for key, value in parameters:
+            ET.SubElement(element, key).text = str(value)
+
+    drives = [name for name, entry in controllers.items() if isinstance(entry, dict)
+              and entry.get('type') == 'diff_drive_controller/DiffDriveController']
+    for name, entry in controllers.items():
+        if not isinstance(entry, dict):
+            continue
+        params = config.get(name, {}).get('ros__parameters', {})
+        if name in drives and len(drives) == 1:
+            left = params.get('left_wheel_names', [])
+            right = params.get('right_wheel_names', [])
+            radius = params.get('wheel_radius', 0)
+            spacing = params.get('wheel_separation', 0)
+            if not (left and right and set(left + right) <= joints.keys()
+                    and all(isinstance(v, (float, int)) and isfinite(v) and v > 0
+                            for v in (radius, spacing))):
+                continue
+            plugin('diff-drive', 'DiffDrive', [
+                *(('left_joint', j) for j in left), *(('right_joint', j) for j in right),
+                ('wheel_radius', radius), ('wheel_separation', spacing),
+                ('topic', '/cmd_vel'), ('odom_topic', '/odom'), ('tf_topic', '/tf'),
+                ('frame_id', params.get('odom_frame_id') or 'odom'),
+                ('child_frame_id', params.get('base_frame_id') or base_link),
+            ])
+            bridges.extend(['/cmd_vel@geometry_msgs/msg/Twist]' + msgs + '.Twist',
+                            '/odom@nav_msgs/msg/Odometry[' + msgs + '.Odometry',
+                            '/tf@tf2_msgs/msg/TFMessage[' + msgs + '.Pose_V'])
+        elif (entry.get('type') == 'forward_command_controller/ForwardCommandController'
+              and params.get('interface_name') == 'position'):
+            for joint in params.get('joints', []):
+                if joint not in joints:
+                    continue
+                topic = '/' + name + '/' + joint + '/position'
+                settings = joints[joint]
+                parameters = [('joint_name', joint), ('topic', topic)]
+                if settings.get('stiffness', 0) > 0 and settings.get('effort', 0) > 0:
+                    parameters.extend([
+                        ('p_gain', settings['stiffness']), ('d_gain', settings.get('damping', 0)),
+                        ('i_gain', 0), ('cmd_max', settings['effort']), ('cmd_min', -settings['effort']),
+                    ])
+                else:
+                    parameters.append(('use_velocity_commands', 'true'))
+                    if settings.get('velocity', 0) > 0:
+                        parameters.append(('cmd_max', settings['velocity']))
+                plugin('joint-position-controller', 'JointPositionController', parameters)
+                bridges.append(topic + '@std_msgs/msg/Float64]' + msgs + '.Double')
+    if bridges:
+        plugin('joint-state-publisher', 'JointStatePublisher', [('topic', '/joint_states')])
+        bridges.append('/joint_states@sensor_msgs/msg/JointState[' + msgs + '.Model')
+    ET.indent(gazebo, space='    ')
+    return (ET.tostring(gazebo, encoding='unicode') if bridges else ''), bridges

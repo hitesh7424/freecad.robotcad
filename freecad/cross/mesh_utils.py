@@ -12,7 +12,7 @@ import Mesh as fcmesh  # FreeCAD
 from importers.importDAE import insert as insert_dae  # FreeCAD's BIM workbench
 
 from . import wb_globals
-from .deep_copy import deep_copy_object
+from .deep_copy import deep_copy_object, display_color
 from .freecad_utils import is_mesh, warn
 from .import_dae import export as export_dae
 from .wb_gui_utils import WbSettingsGetter
@@ -54,11 +54,16 @@ def save_mesh_dae(
     # `export_dae` doesn't support links. Deep copy the shape in a new
     # temporary document and export them.
     tmp_doc = fc.newDocument(hidden=True, temp=True)
-    copies = deep_copy_object(obj, tmp_doc)
-    Path(filename).parent.mkdir(parents=True, exist_ok=True)
-    export_dae(copies, str(filename))
-    if current_doc:
-        fc.setActiveDocument(current_doc.Name)
+    try:
+        copies = deep_copy_object(obj, tmp_doc)
+        color = display_color(obj)
+        colors = {copy.Name: color for copy in copies} if color else None
+        Path(filename).parent.mkdir(parents=True, exist_ok=True)
+        export_dae(copies, str(filename), colors=colors)
+    finally:
+        fc.closeDocument(tmp_doc.Name)
+        if current_doc:
+            fc.setActiveDocument(current_doc.Name)
 
 
 def read_mesh(

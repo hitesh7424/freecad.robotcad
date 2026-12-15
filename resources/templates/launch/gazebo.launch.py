@@ -10,7 +10,6 @@ from launch.actions import ExecuteProcess
 from launch.actions import IncludeLaunchDescription
 from launch.actions import OpaqueFunction
 from launch.conditions import IfCondition
-from launch.conditions import UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch.substitutions import PathJoinSubstitution
@@ -46,9 +45,11 @@ def generate_launch_description():
         if os.getenv('GZ_SIM_WORLD'):
             world = str(pkg_share / 'worlds' / (os.environ['GZ_SIM_WORLD'] + '.sdf'))
         gz_launch = Path(get_package_share_directory('ros_gz_sim')) / 'launch' / 'gz_sim.launch.py'
+        server_only = IfCondition(LaunchConfiguration('headless')).evaluate(context)
+        gz_args = ('-s --headless-rendering ' if server_only else '') + '-r ' + shlex.quote(world)
         return [IncludeLaunchDescription(
             PythonLaunchDescriptionSource(str(gz_launch)),
-            launch_arguments={{'gz_args': '-r ' + shlex.quote(world) + ' --verbose'}}.items(),
+            launch_arguments={{'gz_args': gz_args}}.items(),
         )]
 
     # Spawn
@@ -57,9 +58,10 @@ def generate_launch_description():
             executable='create',
             arguments=[
                 '-name', '{robot_name}',
-                '-x', '1.2',
-                '-z', '1.0',
-                '-Y', '3.4',
+                '-x', LaunchConfiguration('spawn_x'),
+                '-y', LaunchConfiguration('spawn_y'),
+                '-z', LaunchConfiguration('spawn_z'),
+                '-Y', LaunchConfiguration('spawn_yaw'),
                 '-topic', '/robot_description',
             ],
             output='screen',
@@ -82,7 +84,7 @@ def generate_launch_description():
                     'description.launch.py',
                 ]),
             ]),
-            condition=UnlessCondition(use_rviz),  # rviz launch includes rsp.
+
             launch_arguments={{
                 'use_sim_time': use_sim_time,
                 'use_ros2_control': use_ros2_control,
@@ -97,10 +99,13 @@ def generate_launch_description():
                 'display.launch.py',
             ]),
         ]),
+
         condition=IfCondition(use_rviz),
         launch_arguments={{
             'use_sim_time': use_sim_time,
             'use_ros2_control': use_ros2_control,
+            'start_description': 'false',
+            'start_joint_publisher': str(not {simulated_joint_states}).lower(),
         }}.items(),
     )
 
@@ -108,7 +113,7 @@ def generate_launch_description():
         package='ros_gz_bridge',
         executable='parameter_bridge',
         arguments=[
-            '/clock@rosgraph_msgs/msg/Clock[{gz_msgs_prefix}.Clock',{sensors_bridge_args}
+            '/clock@rosgraph_msgs/msg/Clock[{gz_msgs_prefix}.Clock',{sensors_bridge_args}{motion_bridges}
         ],
         output='screen',
         parameters=[{{
@@ -157,6 +162,11 @@ def generate_launch_description():
         use_px4_arg,
         use_sverk_arg,
         gazebo_world_launch_arg,
+        DeclareLaunchArgument('spawn_x', default_value='1.2'),
+        DeclareLaunchArgument('spawn_y', default_value='0'),
+        DeclareLaunchArgument('spawn_z', default_value='1.0'),
+        DeclareLaunchArgument('spawn_yaw', default_value='3.4'),
+        DeclareLaunchArgument('headless', default_value='false'),
         use_ros2_control_arg,
         robot_state_publisher,
         rviz,

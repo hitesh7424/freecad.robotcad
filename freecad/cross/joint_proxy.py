@@ -150,6 +150,15 @@ class JointProxy(ProxyBase):
             'Maximal velocity (mm/s or deg/s)',
         )
         add_property(
+            obj, 'App::PropertyFloat', 'GazeboPositionStiffness', 'Simulation',
+            'Position servo stiffness in N/m or Nm/rad. Positive stiffness and effort '
+            'enable force control. Zero selects the Gazebo velocity servo.', 0.0,
+        )
+        add_property(
+            obj, 'App::PropertyFloat', 'GazeboPositionDamping', 'Simulation',
+            'Force-control damping in N s/m or Nm s/rad.', 0.0,
+        )
+        add_property(
             obj, 'App::PropertyFloat', 'Position', 'Value',
             'Joint position (m or rad)',
         )

@@ -2,4 +2,5 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="{robot_name}">
     <xacro:include filename="{urdf_file}"/>
     <xacro:include filename="{sensors_file}"/>
+    {motion_xml}
 </robot>
