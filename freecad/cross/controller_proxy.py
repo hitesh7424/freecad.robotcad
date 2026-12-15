@@ -347,25 +347,6 @@ class _ViewProviderController(ProxyBase):
 
         obj = map_mapable_params(prop, obj)
 
-        if (
-            getattr(obj, 'plugin_class_name', '') == 'pid_controller/PidController'
-            and prop == 'dof_names'
-        ):
-            for el in getattr(obj, 'dof_names', []) or []:
-                if is_joint(el):
-                    jname = get_valid_urdf_name(ros_name(el))
-                    for suffix, default_val in (('p', 30.0), ('i', 5.0), ('d', 15.0)):
-                        gain_prop = get_valid_property_name(f'gains_{jname}_{suffix}')
-                        if not hasattr(obj, gain_prop):
-                            obj, _ = add_property(
-                                obj,
-                                'App::PropertyFloat',
-                                gain_prop,
-                                'Gains',
-                                f'PID {suffix} gain for {jname}',
-                                default_val,
-                            )
-
 
     def onChanged(self, vobj: VPDO, prop: str):
         controller: CrossController = vobj.Object

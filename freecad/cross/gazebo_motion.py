@@ -70,9 +70,12 @@ def motion_systems(config, joints, base_link, msgs='gz.msgs'):
                 topic = '/' + name + '/' + joint + '/position'
                 settings = joints[joint]
                 joint_gains = gains_map.get(joint, {}) if isinstance(gains_map, dict) else {}
-                p_gain = joint_gains.get('p', settings['stiffness'] if settings.get('stiffness', 0) > 0 else 30.0)
-                i_gain = joint_gains.get('i', 5.0)
-                d_gain = joint_gains.get('d', settings['damping'] if settings.get('damping', 0) > 0 else 15.0)
+                p_raw = joint_gains.get('p', params.get(f'gains.{joint}.p', 0))
+                i_raw = joint_gains.get('i', params.get(f'gains.{joint}.i', 0))
+                d_raw = joint_gains.get('d', params.get(f'gains.{joint}.d', 0))
+                p_gain = p_raw if p_raw > 0 else (settings['stiffness'] if settings.get('stiffness', 0) > 0 else 30.0)
+                i_gain = i_raw if i_raw > 0 else 5.0
+                d_gain = d_raw if d_raw > 0 else (settings['damping'] if settings.get('damping', 0) > 0 else 15.0)
                 effort = settings.get('effort', 0) if settings.get('effort', 0) > 0 else 5000.0
                 parameters = [
                     ('joint_name', joint), ('topic', topic),

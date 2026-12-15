@@ -127,7 +127,7 @@ def createCylinder(boundBox_: DO, nameLabel: str, alignAxis: str = 'x') -> DO:
 
         boundObj = fc.ActiveDocument.addObject('Part::Cylinder', nameLabel + "_BoundCylinder")
         boundObj.Height = firstAxisLength
-        boundObj.Radius = ((secondAxisLength ** 2 + thirdAxisLength ** 2) ** 0.5) / 2.0
+        boundObj.Radius = max(secondAxisLength, thirdAxisLength) / 2.0
         boundObj.Placement.Base = fc.Vector(secondAxisCenter, thirdAxisCenter, firstAxisMin)
         # z is default orientation
         if alignAxis == 'x':
@@ -146,7 +146,7 @@ def createCylinder(boundBox_: DO, nameLabel: str, alignAxis: str = 'x') -> DO:
 
 def createSphere(boundBox_: DO, nameLabel: str) -> DO:
     boundObj = fc.ActiveDocument.addObject('Part::Sphere', nameLabel + "_BoundSphere")
-    boundObj.Radius = boundBox_.DiagonalLength / 2.0
+    boundObj.Radius = min(boundBox_.XLength, boundBox_.YLength, boundBox_.ZLength) / 2.0
     boundObj.Placement.Base = boundBox_.Center
 
     return boundObj
