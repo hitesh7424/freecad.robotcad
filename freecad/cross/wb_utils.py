@@ -1280,6 +1280,9 @@ def git_init_submodules(
     Also does update when .gitmodules file changed.
     """
 
+    if only_first_update and Path(submodule_repo_path).is_dir() and any(Path(submodule_repo_path).iterdir()):
+        return
+
     def git_deinit_submodules():
         message('Deinit git submodules.')
         progressBar.setValue(5)

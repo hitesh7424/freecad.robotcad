@@ -519,11 +519,18 @@ class RobotProxy(ProxyBase):
             'Default Z spawn coordinate in Gazebo.',
             0.15,
         )
+        if 'SpawnYaw' in obj.PropertiesList and obj.getTypeIdOfProperty('SpawnYaw') != 'App::PropertyAngle':
+            old_yaw_rad = float(getattr(obj, 'SpawnYaw', 0.0) or 0.0)
+            obj.removeProperty('SpawnYaw')
+        else:
+            old_yaw_rad = None
         add_property(
-            obj, 'App::PropertyFloat', 'SpawnYaw', 'Gazebo',
-            'Default Yaw spawn orientation (rad) in Gazebo.',
+            obj, 'App::PropertyAngle', 'SpawnYaw', 'Gazebo',
+            'Default Yaw spawn orientation in Gazebo (degrees by default; supports deg/rad units).',
             0.0,
         )
+        if old_yaw_rad is not None:
+            obj.SpawnYaw = f'{old_yaw_rad} rad'
         add_property(
             obj, 'App::PropertyBool', 'UseRviz', 'Gazebo',
             'Launch RViz alongside Gazebo by default.',
@@ -1628,6 +1635,11 @@ if __name__ == '__main__':
             if fc.GuiUp:
                 QtCore.QCoreApplication.processEvents()
             rviz_fixed_frame = str(getattr(self.robot, 'RvizFixedFrame', 'odom') or 'odom')
+            spawn_yaw_prop = getattr(self.robot, 'SpawnYaw', 0.0)
+            try:
+                spawn_yaw_rad = float(spawn_yaw_prop.getValueAs('rad'))
+            except AttributeError:
+                spawn_yaw_rad = float(spawn_yaw_prop or 0.0)
             export_templates(
                 template_files,
                 description_package_path,
@@ -1656,7 +1668,7 @@ if __name__ == '__main__':
                 spawn_x=str(getattr(self.robot, 'SpawnX', 0.0)),
                 spawn_y=str(getattr(self.robot, 'SpawnY', 0.0)),
                 spawn_z=str(getattr(self.robot, 'SpawnZ', 0.15)),
-                spawn_yaw=str(getattr(self.robot, 'SpawnYaw', 0.0)),
+                spawn_yaw=f'{spawn_yaw_rad:.6g}',
             )
             self._finalize_gazebo_world_and_demo(
                 description_package_path,
@@ -2125,7 +2137,9 @@ if __name__ == '__main__':
             return yaml_data
 
 
-        git_init_submodules()
+        from .wb_utils import ROS2_CONTROLLERS_PATH
+        if not ROS2_CONTROLLERS_PATH.is_dir() or not any(ROS2_CONTROLLERS_PATH.iterdir()):
+            git_init_submodules()
 
         yaml_data = {}
         yaml_data['controller_manager'] = {'ros__parameters': {}}

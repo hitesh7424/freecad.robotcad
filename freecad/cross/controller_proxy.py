@@ -172,15 +172,20 @@ class _ViewProviderController(ProxyBase):
 
             attr = getattr(obj, prop)
 
-            controllers = get_controllers_data()
-            controllers_merged = {}
-            controllers_merged.update(controllers['controllers'])
-            controllers_merged.update(controllers['broadcasters'])
+            ctrl_data = find_controller_data(getattr(obj, 'plugin_class_name', ''))
+            if ctrl_data is None:
+                controllers = get_controllers_data()
+                controllers_merged = {}
+                controllers_merged.update(controllers['controllers'])
+                controllers_merged.update(controllers['broadcasters'])
+                ctrl_data = controllers_merged.get(ros_name(obj))
+            if ctrl_data is None:
+                return
 
             parameters_flatten_filtered = {}
-            for param_flatten in controllers_merged[ros_name(obj)]['parameters_flatten']:
+            for param_flatten in ctrl_data.get('parameters_flatten', {}):
                 if param_flatten in mapped_params_templates_filtered.keys():
-                    parameters_flatten_filtered[param_flatten] = controllers_merged[ros_name(obj)]['parameters_flatten'][param_flatten]
+                    parameters_flatten_filtered[param_flatten] = ctrl_data['parameters_flatten'][param_flatten]
 
 
             for el in attr:
@@ -197,8 +202,9 @@ class _ViewProviderController(ProxyBase):
                             attr_not_exist_trigger = getattr(obj, mapped_prop_name)
                         except AttributeError:
                             parameters = unflatten_params(deepcopy(parameters_flatten_filtered), param_to_replace, el)
-                            controllers_merged[ros_name(obj)]['parameters'] = parameters
-                            obj = add_controller_properties_block(obj, controllers_merged[ros_name(obj)])
+                            ctrl_block = deepcopy(ctrl_data)
+                            ctrl_block['parameters'] = parameters
+                            obj = add_controller_properties_block(obj, ctrl_block)
                             t = obj
 
 
