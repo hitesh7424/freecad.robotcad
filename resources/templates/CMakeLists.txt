@@ -18,5 +18,5 @@ endif()
 install(DIRECTORY launch {meshes_dir}rviz urdf config worlds
   DESTINATION share/${{PROJECT_NAME}}
 )
-
+{demo_install_cmake}
 ament_package()

@@ -26,12 +26,17 @@ def generate_launch_description():
     pkg_share = Path(get_package_share_directory(resources_package))
     for variable in ('GZ_SIM_RESOURCE_PATH', 'SDF_PATH'):
         paths = os.environ.get(variable, '').split(os.pathsep)
-        resource_dir = str(pkg_share.parent)
-        if resource_dir not in paths:
-            os.environ[variable] = os.pathsep.join(filter(None, [resource_dir, *paths]))
+        for resource_dir in (
+            str(pkg_share.parent),
+            str(pkg_share / 'worlds'),
+            str(pkg_share / 'worlds' / 'meshes'),
+        ):
+            if resource_dir not in paths:
+                paths.insert(0, resource_dir)
+        os.environ[variable] = os.pathsep.join(filter(None, paths))
 
     gazebo_world_launch_arg = DeclareLaunchArgument(
-        'gazebo_world', default_value=str(pkg_share / 'worlds' / 'empty.sdf')
+        'gazebo_world', default_value=str(pkg_share / 'worlds' / '{gazebo_world_file}')
     )
     use_ros2_control = LaunchConfiguration('use_ros2_control')
     use_ros2_control_arg = DeclareLaunchArgument(
@@ -70,7 +75,7 @@ def generate_launch_description():
     use_sim_time = LaunchConfiguration('use_sim_time')
     use_sim_time_launch_arg = DeclareLaunchArgument('use_sim_time', default_value='true')
     use_rviz = LaunchConfiguration('use_rviz')
-    use_rviz_arg = DeclareLaunchArgument('use_rviz', default_value='true')
+    use_rviz_arg = DeclareLaunchArgument('use_rviz', default_value='{use_rviz_default}')
     use_px4 = LaunchConfiguration('use_px4')
     use_px4_arg = DeclareLaunchArgument('use_px4', default_value='false')
     use_sverk = LaunchConfiguration('use_sverk')
@@ -162,11 +167,11 @@ def generate_launch_description():
         use_px4_arg,
         use_sverk_arg,
         gazebo_world_launch_arg,
-        DeclareLaunchArgument('spawn_x', default_value='1.2'),
-        DeclareLaunchArgument('spawn_y', default_value='0'),
-        DeclareLaunchArgument('spawn_z', default_value='1.0'),
-        DeclareLaunchArgument('spawn_yaw', default_value='3.4'),
-        DeclareLaunchArgument('headless', default_value='false'),
+        DeclareLaunchArgument('spawn_x', default_value='{spawn_x}'),
+        DeclareLaunchArgument('spawn_y', default_value='{spawn_y}'),
+        DeclareLaunchArgument('spawn_z', default_value='{spawn_z}'),
+        DeclareLaunchArgument('spawn_yaw', default_value='{spawn_yaw}'),
+        DeclareLaunchArgument('headless', default_value='{gazebo_headless}'),
         use_ros2_control_arg,
         robot_state_publisher,
         rviz,

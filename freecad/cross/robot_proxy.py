@@ -23,6 +23,7 @@ from PySide.QtWidgets import QMessageBox
 from PySide import QtCore, QtGui
 from freecad.cross.freecadgui_utils import ask_confirmation, get_progress_bar # FreeCAD's PySide
 from .gazebo_motion import motion_systems
+from . import gazebo_extras
 from .mass_properties import apply_custom_weight
 from . import wb_globals
 
@@ -345,6 +346,7 @@ class RobotProxy(ProxyBase):
         obj.setPropertyStatus('Group', 'ReadOnly')
 
         self._init_export_properties(obj)
+        self._init_gazebo_properties(obj)
 
         add_property(
                 obj,
@@ -465,6 +467,292 @@ class RobotProxy(ProxyBase):
         workspace_mode = obj.ExportTo == 'Workspace'
         obj.setEditorMode('ROSWorkspace', 0 if workspace_mode else 1)
         obj.setEditorMode('CustomFolder', 1 if workspace_mode else 0)
+
+    def _init_gazebo_properties(self, obj: CrossRobot) -> None:
+        add_property(
+            obj, 'App::PropertyEnumeration', 'GazeboWorld', 'Gazebo',
+            'Default world to launch in Gazebo.',
+            ['empty.sdf', 'cars_and_trees.sdf', 'Custom'],
+        )
+        add_property(
+            obj, 'App::PropertyFile', 'CustomWorldFile', 'Gazebo',
+            'Path to a custom .sdf/.world file (used when GazeboWorld is Custom).',
+            '',
+        )
+        add_property(
+            obj, 'App::PropertyPath', 'CustomWorldMeshesDir', 'Gazebo',
+            'Optional folder of meshes/models used by the custom world (copied into worlds/meshes on export).',
+            '',
+        )
+        add_property(
+            obj, 'App::PropertyBool', 'GazeboHeadless', 'Gazebo',
+            'Launch Gazebo in headless mode by default (no 3D GUI).',
+            False,
+        )
+        add_property(
+            obj, 'App::PropertyFloat', 'GazeboPhysicsRate', 'Gazebo',
+            'Gazebo physics update rate in Hz (e.g. 250.0 or 125.0).',
+            250.0,
+        )
+        add_property(
+            obj, 'App::PropertyFloat', 'GazeboRealTimeFactor', 'Gazebo',
+            'Gazebo target real-time factor (1.0 = real-time).',
+            1.0,
+        )
+        add_property(
+            obj, 'App::PropertyBool', 'GenerateDemoScript', 'Gazebo',
+            'Generate scripts/demo_joints.py to cycle through all actuated joints automatically.',
+            True,
+        )
+        add_property(
+            obj, 'App::PropertyFloat', 'SpawnX', 'Gazebo',
+            'Default X spawn coordinate in Gazebo.',
+            0.0,
+        )
+        add_property(
+            obj, 'App::PropertyFloat', 'SpawnY', 'Gazebo',
+            'Default Y spawn coordinate in Gazebo.',
+            0.0,
+        )
+        add_property(
+            obj, 'App::PropertyFloat', 'SpawnZ', 'Gazebo',
+            'Default Z spawn coordinate in Gazebo.',
+            0.15,
+        )
+        add_property(
+            obj, 'App::PropertyFloat', 'SpawnYaw', 'Gazebo',
+            'Default Yaw spawn orientation (rad) in Gazebo.',
+            0.0,
+        )
+        add_property(
+            obj, 'App::PropertyBool', 'UseRviz', 'Gazebo',
+            'Launch RViz alongside Gazebo by default.',
+            True,
+        )
+        add_property(
+            obj, 'App::PropertyEnumeration', 'RvizFixedFrame', 'Gazebo',
+            'Default Fixed Frame in RViz (odom, map, base_footprint, or base_link).',
+            ['odom', 'map', 'base_footprint', 'base_link'],
+        )
+        add_property(
+            obj, 'App::PropertyBool', 'AddBaseFootprint', 'Gazebo',
+            'Add a base_footprint link and fixed joint above base_link in URDF.',
+            True,
+        )
+        add_property(
+            obj, 'App::PropertyFloat', 'SensorUpdateRateScale', 'Gazebo',
+            'Scale factor applied to all sensor update_rate values (e.g. 0.5 halves sensor FPS).',
+            1.0,
+        )
+        add_property(
+            obj, 'App::PropertyBool', 'EnableSensorsVisualize', 'Gazebo',
+            'Enable <visualize>true</visualize> on Gazebo sensors.',
+            False,
+        )
+        add_property(
+            obj, 'App::PropertyBool', 'EnableGazeboImu', 'Gazebo',
+            'Inject Gazebo IMU sensor plugin when imu_link or imu_sensor_broadcaster exists.',
+            True,
+        )
+        add_property(
+            obj, 'App::PropertyBool', 'ExportNav2Slam', 'Gazebo',
+            'Export Nav2, SLAM Toolbox, and EKF config/launch files.',
+            True,
+        )
+        add_property(
+            obj, 'App::PropertyBool', 'ExportControlScripts', 'Gazebo',
+            'Export demo_joints.py, ekf_fusion_node.py, and adrc_controller.py scripts.',
+            True,
+        )
+        add_property(
+            obj, 'App::PropertyStringList', 'GazeboGuiPlugins', 'Gazebo',
+            'Gazebo GUI plugins to include in exported world SDF (right-click Robot -> Configure Gazebo & RViz Panels).',
+            list(gazebo_extras.DEFAULT_GAZEBO_GUI_PLUGINS),
+        )
+        add_property(
+            obj, 'App::PropertyStringList', 'RvizPanels', 'Gazebo',
+            'RViz panels and core displays to include (right-click Robot -> Configure Gazebo & RViz Panels).',
+            list(gazebo_extras.DEFAULT_RVIZ_ITEMS),
+        )
+
+    def _resolve_gazebo_export_args(self) -> tuple[str, str, str]:
+        world_choice = getattr(self.robot, 'GazeboWorld', 'empty.sdf')
+        custom_world = str(getattr(self.robot, 'CustomWorldFile', '') or '').strip()
+        if world_choice == 'Custom' and custom_world and Path(custom_world).is_file():
+            world_file = Path(custom_world).name
+        else:
+            world_file = world_choice if world_choice != 'Custom' else 'empty.sdf'
+        headless = 'true' if getattr(self.robot, 'GazeboHeadless', False) else 'false'
+        demo_enabled = bool(getattr(self.robot, 'GenerateDemoScript', True)) or bool(getattr(self.robot, 'ExportControlScripts', True))
+        demo_install_cmake = (
+            '\ninstall(PROGRAMS\n  scripts/demo_joints.py\n  scripts/ekf_fusion_node.py\n  scripts/adrc_controller.py\n  DESTINATION lib/${PROJECT_NAME}\n)\n'
+            if demo_enabled else ''
+        )
+        return world_file, headless, demo_install_cmake
+
+    def _finalize_gazebo_world_and_demo(
+        self,
+        description_package_path: Path,
+        world_file: str,
+        motion_bridges: list[str],
+        joints: list,
+    ) -> None:
+        worlds_dir = description_package_path / 'worlds'
+        worlds_dir.mkdir(parents=True, exist_ok=True)
+
+        world_choice = getattr(self.robot, 'GazeboWorld', 'empty.sdf')
+        custom_world = str(getattr(self.robot, 'CustomWorldFile', '') or '').strip()
+        if world_choice == 'Custom' and custom_world and Path(custom_world).is_file():
+            shutil.copy2(custom_world, worlds_dir / Path(custom_world).name)
+
+        custom_meshes = str(getattr(self.robot, 'CustomWorldMeshesDir', '') or '').strip()
+        if custom_meshes and Path(custom_meshes).is_dir():
+            shutil.copytree(custom_meshes, worlds_dir / 'meshes', dirs_exist_ok=True)
+
+        target_world = worlds_dir / world_file
+        rate = float(getattr(self.robot, 'GazeboPhysicsRate', 250.0) or 0.0)
+        rtf = float(getattr(self.robot, 'GazeboRealTimeFactor', 1.0) or 0.0)
+        if target_world.is_file() and (rate > 0 or rtf > 0):
+            try:
+                tree = et.parse(target_world)
+                root = tree.getroot()
+                phys = root.find('.//physics')
+                if phys is not None:
+                    if rate > 0:
+                        step_el = phys.find('max_step_size')
+                        if step_el is None:
+                            step_el = et.SubElement(phys, 'max_step_size')
+                        step_el.text = f'{1.0 / rate:.6g}'
+                        rate_el = phys.find('real_time_update_rate')
+                        if rate_el is None:
+                            rate_el = et.SubElement(phys, 'real_time_update_rate')
+                        rate_el.text = f'{rate:.6g}'
+                    if rtf > 0:
+                        rtf_el = phys.find('real_time_factor')
+                        if rtf_el is None:
+                            rtf_el = et.SubElement(phys, 'real_time_factor')
+                        rtf_el.text = f'{rtf:.6g}'
+                    tree.write(target_world, encoding='utf-8', xml_declaration=True)
+            except Exception as e:  # noqa: BLE001
+                warn(f'Could not update physics rate in {target_world}: {e}')
+
+        if getattr(self.robot, 'GenerateDemoScript', True) or getattr(self.robot, 'ExportControlScripts', True):
+            gazebo_extras.export_control_scripts(
+                description_package_path,
+                motion_bridges,
+                joints,
+                lambda j: get_valid_urdf_name(ros_name(j)),
+            )
+
+        selected_gz = list(getattr(self.robot, 'GazeboGuiPlugins', []) or [])
+        if selected_gz and target_world.is_file():
+            gazebo_extras.filter_world_gui_plugins(target_world, selected_gz)
+
+        selected_rviz = list(getattr(self.robot, 'RvizPanels', []) or [])
+        rviz_path = description_package_path / 'rviz' / 'robot_description.rviz'
+        if selected_rviz and rviz_path.is_file():
+            gazebo_extras.filter_rviz_config(rviz_path, selected_rviz)
+
+        if getattr(self.robot, 'ExportNav2Slam', True):
+            gazebo_extras.export_nav2_slam_files(
+                description_package_path,
+                self._get_package_name(),
+                get_valid_urdf_name(ros_name(self.robot)),
+                str(getattr(self.robot, 'RvizFixedFrame', 'odom') or 'odom'),
+            )
+
+    @staticmethod
+    def _write_demo_script(
+        description_package_path: Path,
+        motion_bridges: list[str],
+        joints: list,
+    ) -> None:
+        joint_limits = {}
+        for j in joints:
+            jname = get_valid_urdf_name(ros_name(j))
+            scale = 0.001 if j.Type == 'prismatic' else 3.141592653589793 / 180.0
+            joint_limits[jname] = (j.LowerLimit * scale, j.UpperLimit * scale)
+
+        joint_topics = []
+        has_cmd_vel = any(b.startswith('/cmd_vel@') for b in motion_bridges)
+        for b in motion_bridges:
+            if '@std_msgs/msg/Float64]' in b:
+                topic = b.split('@', 1)[0]
+                parts = topic.strip('/').split('/')
+                jname = parts[1] if len(parts) >= 2 else ''
+                low, high = joint_limits.get(jname, (0.0, 0.5))
+                if low == high:
+                    low, high = 0.0, 0.5
+                joint_topics.append((topic, low, high))
+
+        script_path = description_package_path / 'scripts' / 'demo_joints.py'
+        script_path.parent.mkdir(parents=True, exist_ok=True)
+        script_code = f'''#!/usr/bin/env python3
+"""Auto-generated demo script that cycles through all actuated joints."""
+
+import time
+import rclpy
+from rclpy.node import Node
+from geometry_msgs.msg import Twist
+from std_msgs.msg import Float64
+
+
+JOINT_TOPICS = {joint_topics!r}
+HAS_CMD_VEL = {has_cmd_vel!r}
+
+
+class DemoJointsNode(Node):
+    def __init__(self):
+        super().__init__('demo_joints')
+        self.cmd_vel_pub = self.create_publisher(Twist, '/cmd_vel', 10) if HAS_CMD_VEL else None
+        self.joint_pubs = [
+            (self.create_publisher(Float64, topic, 10), low, high, topic)
+            for topic, low, high in JOINT_TOPICS
+        ]
+
+    def run_demo(self):
+        self.get_logger().info('Starting joint demo...')
+        for pub, low, high, topic in self.joint_pubs:
+            for target in (high, low):
+                self.get_logger().info(f'Moving {{topic}} -> {{target:.3f}}')
+                msg = Float64()
+                msg.data = float(target)
+                pub.publish(msg)
+                time.sleep(2.0)
+
+        if self.cmd_vel_pub is not None:
+            twist = Twist()
+            self.get_logger().info('Driving forward...')
+            twist.linear.x = 0.4
+            self.cmd_vel_pub.publish(twist)
+            time.sleep(2.0)
+
+            self.get_logger().info('Turning...')
+            twist.linear.x = 0.0
+            twist.angular.z = 0.5
+            self.cmd_vel_pub.publish(twist)
+            time.sleep(2.0)
+
+            self.get_logger().info('Stopping.')
+            self.cmd_vel_pub.publish(Twist())
+
+
+def main():
+    rclpy.init()
+    node = DemoJointsNode()
+    try:
+        time.sleep(1.0)
+        node.run_demo()
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()
+'''
+        script_path.write_text(script_code, encoding='utf-8')
+        script_path.chmod(0o755)
 
     def execute(self, obj: CrossRobot) -> None:
         self._cleanup_group()
@@ -1301,6 +1589,18 @@ class RobotProxy(ProxyBase):
             sensors_file = get_sensors_file_name(robot_name)
 
             sensors_urdf = self.get_sensors_xml()
+            imu_link_name = ''
+            for lnk in links:
+                if 'imu' in ros_name(lnk).lower():
+                    imu_link_name = get_valid_urdf_name(ros_name(lnk))
+                    break
+            sensors_urdf, extra_sensor_bridges = gazebo_extras.apply_sensor_overrides(
+                sensors_urdf,
+                rate_scale=float(getattr(self.robot, 'SensorUpdateRateScale', 1.0) or 1.0),
+                visualize=bool(getattr(self.robot, 'EnableSensorsVisualize', False)),
+                imu_link_name=imu_link_name,
+                enable_imu=bool(getattr(self.robot, 'EnableGazeboImu', True)),
+            )
 
             robot_controllers_yaml = self.get_robot_controllers_yaml()
             motion_xml, motion_bridges = motion_systems(
@@ -1314,18 +1614,27 @@ class RobotProxy(ProxyBase):
                 },
                 get_valid_urdf_name(ros_name(root_link)), self._get_gz_msgs_prefix(),
             )
+            for b in extra_sensor_bridges:
+                if b not in motion_bridges:
+                    motion_bridges.append(b)
             save_yaml(robot_controllers_yaml, description_package_path / 'config' / f'{controllers_config_file_name}')
+
+            gazebo_world_file, gazebo_headless, demo_install_cmake = self._resolve_gazebo_export_args()
+
+            if getattr(self.robot, 'AddBaseFootprint', True):
+                gazebo_extras.inject_base_footprint(xml, get_valid_urdf_name(ros_name(root_link)))
 
             save_xml(xml, urdf_path)
             if fc.GuiUp:
                 QtCore.QCoreApplication.processEvents()
+            rviz_fixed_frame = str(getattr(self.robot, 'RvizFixedFrame', 'odom') or 'odom')
             export_templates(
                 template_files,
                 description_package_path,
                 meshes_dir=meshes_dir,
                 package_name=package_name,
                 urdf_file=urdf_file,
-                fixed_frame=ros_name(self.get_root_link()),
+                fixed_frame=rviz_fixed_frame,
                 xacro_wrapper_file=xacro_wrapper_file,
                 sensors_file=sensors_file,
                 sensors_urdf=sensors_urdf,
@@ -1340,6 +1649,20 @@ class RobotProxy(ProxyBase):
                 vacuum_gripper_plugins=self.get_vacuum_gripper_plugins_xml(),
                 sensor_displays=self.get_rviz_sensor_displays(),
                 tf_enabled=('true' if self.get_sensors_data() else 'false'),
+                gazebo_world_file=gazebo_world_file,
+                gazebo_headless=gazebo_headless,
+                demo_install_cmake=demo_install_cmake,
+                use_rviz_default=('true' if getattr(self.robot, 'UseRviz', True) else 'false'),
+                spawn_x=str(getattr(self.robot, 'SpawnX', 0.0)),
+                spawn_y=str(getattr(self.robot, 'SpawnY', 0.0)),
+                spawn_z=str(getattr(self.robot, 'SpawnZ', 0.15)),
+                spawn_yaw=str(getattr(self.robot, 'SpawnYaw', 0.0)),
+            )
+            self._finalize_gazebo_world_and_demo(
+                description_package_path,
+                gazebo_world_file,
+                motion_bridges,
+                joints,
             )
             if progress_bar is not None:
                 progress_bar.setValue(step + 1)
@@ -1966,6 +2289,15 @@ class _ViewProviderRobot(ProxyBase):
         action.triggered.connect(
             lambda checked=False, v=vobj: self.load_trajectories_from_yaml(v)
         )
+        gui_action = menu.addAction("Configure Gazebo & RViz Panels...")
+        gui_action.triggered.connect(
+            lambda checked=False, v=vobj: self._open_gui_plugins_dialog(v)
+        )
+
+    def _open_gui_plugins_dialog(self, vobj: VPDO) -> None:
+        from .ui.dynamic_ui.gui_plugins_dialog import GuiPluginsDialog
+        dialog = GuiPluginsDialog(vobj.Object)
+        dialog.exec_()
 
     def doubleClicked(self, vobj: VPDO):
         gui_doc = vobj.Document
