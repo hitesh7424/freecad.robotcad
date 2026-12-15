@@ -16,10 +16,12 @@ from copy import deepcopy
 
 import FreeCAD as fc
 from PySide.QtWidgets import QFileDialog  # FreeCAD's PySide
+from PySide.QtWidgets import QInputDialog
 from PySide.QtWidgets import QMenu
 from PySide.QtWidgets import QMessageBox
-from PySide import QtGui
+from PySide import QtCore, QtGui
 from freecad.cross.freecadgui_utils import ask_confirmation, get_progress_bar # FreeCAD's PySide
+from . import wb_globals
 
 from .freecad_utils import ProxyBase, get_first_not_assembly, get_local_path_in_external_assembly, getFreeCADversion, is_assembly_from_assembly_wb, is_body, is_box, is_cylinder, is_grounded_join_from_assembly_wb, is_join_from_assembly_wb, is_lcs, is_link_to_assembly_from_assembly_wb, is_mesh, is_part, is_part_feature, is_sphere, parse_freecad_path, quantity_as
 from .freecad_utils import add_property
@@ -1048,13 +1050,57 @@ class RobotProxy(ProxyBase):
         if not self.is_execute_ready():
             return None
         if not self.robot.OutputPath:
-            # TODO: ask the user for OutputPath.
-            warn('Property `OutputPath` of Robot cannot be empty', True)
-            return
-        # TODO: also accept OutputPath as package name in $ROS_WORKSPACE/src.
+            self.robot.OutputPath = get_valid_urdf_name(ros_name(self.robot))
         p, output_path = get_rel_and_abs_path(self.robot.OutputPath)
+        if not wb_globals.g_ros_workspace.name:
+            warn(tr('ROS workspace is not set. Export cancelled.'), True)
+            return None
         if p != self.robot.OutputPath:
             self.robot.OutputPath = p
+
+        output_path = output_path.resolve()
+        package_name = output_path.name
+        project_path = output_path.parent
+        description_package_path = output_path
+
+        if interactive and fc.GuiUp:
+            while output_path.exists():
+                msg = QMessageBox()
+                msg.setWindowTitle(tr('Package already exists'))
+                msg.setIcon(QMessageBox.Question)
+                msg.setText(
+                    tr(f"Package '{package_name}' already exists at:\n{output_path}\n\n"
+                       "Do you want to overwrite it or rename the package?"),
+                )
+                overwrite_btn = msg.addButton(tr('Overwrite'), QMessageBox.AcceptRole)
+                rename_btn = msg.addButton(tr('Rename'), QMessageBox.ActionRole)
+                cancel_btn = msg.addButton(tr('Cancel'), QMessageBox.RejectRole)
+                msg.setDefaultButton(overwrite_btn)
+                msg.exec_()
+                clicked = msg.clickedButton()
+                if clicked == overwrite_btn:
+                    break
+                if clicked == rename_btn:
+                    new_name, ok = QInputDialog.getText(
+                        None,
+                        tr('Rename package'),
+                        tr('Enter new ROS package name:'),
+                        text=package_name,
+                    )
+                    if not ok or not new_name.strip():
+                        return None
+                    new_pkg = get_valid_urdf_name(new_name.strip())
+                    self.robot.OutputPath = new_pkg
+                    _, new_abs = get_rel_and_abs_path(
+                        self.robot.OutputPath,
+                        ask_user_fill_workspace=False,
+                    )
+                    output_path = new_abs.resolve()
+                    package_name = output_path.name
+                    project_path = output_path.parent
+                    description_package_path = output_path
+                else:
+                    return None
 
         build_type = getattr(self.robot, 'BuildType', 'ament_cmake')
         if build_type == 'ament_python':
@@ -1081,27 +1127,6 @@ class RobotProxy(ProxyBase):
             'worlds/cars_and_trees.sdf',
             'worlds/empty.sdf',
         ]
-
-        write_files = template_files + [
-                'meshes/',
-                'urdf/',
-                'worlds/',
-                'config/',
-        ]
-
-        if interactive and fc.GuiUp:
-            diag = FileOverwriteConfirmationDialog(
-                    output_path, write_files,
-            )
-            ignore, write, overwrite = diag.exec_()
-            diag.close()
-        if set(ignore) == set(write_files):
-            # No files to write.
-            return
-        elif set(write + overwrite) != set(write_files):
-            warn(tr('Partial selection of files not supported yet'), True)
-            return
-        project_path, package_name, description_package_path = split_package_path(output_path)
         # TODO: warn if package name doesn't end with `_description`.
         xml = et.fromstring('<robot/>')
         xml.attrib['name'] = get_valid_urdf_name(self.robot.Label)
@@ -1112,76 +1137,105 @@ class RobotProxy(ProxyBase):
             ),
         )
 
-        for link in self.get_links():
-            if not hasattr(link, 'Proxy'):
-                error(
-                    f"Internal error with '{link.Label}', has no 'Proxy' attribute",
-                    True,
-                )
+        links = self.get_links()
+        joints = self.get_joints()
+        progress_bar = None
+        if fc.GuiUp:
+            progress_bar = get_progress_bar(
+                title=f'Exporting {package_name}...',
+                min=0,
+                max=max(len(links) + len(joints) + 1, 1),
+            )
+            QtCore.QCoreApplication.processEvents()
+
+        step = 0
+        try:
+            for link in links:
+                if not hasattr(link, 'Proxy'):
+                    error(
+                        f"Internal error with '{link.Label}', has no 'Proxy' attribute",
+                        True,
+                    )
+                    return
+                xml.append(link.Proxy.export_urdf(project_path, package_name))
+                step += 1
+                if progress_bar is not None:
+                    progress_bar.setValue(step)
+                    QtCore.QCoreApplication.processEvents()
+
+            for joint in joints:
+                if not joint.Parent:
+                    error(f"Joint '{joint.Label}' has no parent link", True)
+                    continue
+                if not joint.Child:
+                    error(f"Joint '{joint.Label}' has no child link", True)
+                    continue
+                if hasattr(joint, 'Proxy') and joint.Proxy:
+                    xml.append(joint.Proxy.export_urdf())
+                else:
+                    error(
+                        f"Internal error with joint '{joint.Label}'"
+                        ", has no 'Proxy' attribute", True,
+                    )
+                step += 1
+                if progress_bar is not None:
+                    progress_bar.setValue(step)
+                    QtCore.QCoreApplication.processEvents()
+
+            # Save the xml into a file.
+            description_package_path.mkdir(parents=True, exist_ok=True)
+            urdf_path = get_urdf_path(self.robot, description_package_path)
+            urdf_file = urdf_path.name
+            root_link=self.get_root_link()
+
+            if root_link == None:
+                error('Bad kinematics. Double root link or link not in joint ralationship or empty kinematic chain detected. Fix it and repeat.', True)
                 return
-            xml.append(link.Proxy.export_urdf(project_path, package_name))
 
-        for joint in self.get_joints():
-            if not joint.Parent:
-                error(f"Joint '{joint.Label}' has no parent link", True)
-                continue
-            if not joint.Child:
-                error(f"Joint '{joint.Label}' has no child link", True)
-                continue
-            if hasattr(joint, 'Proxy') and joint.Proxy:
-                xml.append(joint.Proxy.export_urdf())
-            else:
-                error(
-                    f"Internal error with joint '{joint.Label}'"
-                    ", has no 'Proxy' attribute", True,
-                )
+            meshes_dir = (
+                'meshes '
+                if _has_meshes_directory(Path(project_path), package_name)
+                else ''
+            )
 
-        # Save the xml into a file.
-        description_package_path.mkdir(parents=True, exist_ok=True)
-        urdf_path = get_urdf_path(self.robot, description_package_path)
-        urdf_file = urdf_path.name
-        root_link=self.get_root_link()
+            robot_name = get_valid_urdf_name(ros_name(self.robot))
+            controllers_config_file_name = get_controllers_config_file_name(robot_name)
+            xacro_wrapper_file = get_xacro_wrapper_file_name(robot_name)
+            sensors_file = get_sensors_file_name(robot_name)
 
-        if root_link == None:
-            error('Bad kinematics. Double root link or link not in joint ralationship or empty kinematic chain detected. Fix it and repeat.', True)
-            return
+            sensors_urdf = self.get_sensors_xml()
 
-        meshes_dir = (
-            'meshes '
-            if _has_meshes_directory(Path(project_path), package_name)
-            else ''
-        )
+            robot_controllers_yaml = self.get_robot_controllers_yaml()
+            save_yaml(robot_controllers_yaml, description_package_path / 'config' / f'{controllers_config_file_name}')
 
-        robot_name = get_valid_urdf_name(ros_name(self.robot))
-        controllers_config_file_name = get_controllers_config_file_name(robot_name)
-        xacro_wrapper_file = get_xacro_wrapper_file_name(robot_name)
-        sensors_file = get_sensors_file_name(robot_name)
-
-        sensors_urdf = self.get_sensors_xml()
-
-        robot_controllers_yaml = self.get_robot_controllers_yaml()
-        save_yaml(robot_controllers_yaml, description_package_path / 'config' / f'{controllers_config_file_name}')
-
-        save_xml(xml, urdf_path)
-        export_templates(
-            template_files,
-            project_path,
-            meshes_dir=meshes_dir,
-            package_name=package_name,
-            urdf_file=urdf_file,
-            fixed_frame=ros_name(self.get_root_link()),
-            xacro_wrapper_file=xacro_wrapper_file,
-            sensors_file=sensors_file,
-            sensors_urdf=sensors_urdf,
-            robot_name=robot_name,
-            cameras_topics_comma_sep=self.get_sensors_topics_by_types(sensor_types = ['camera','depth_camera','wideanglecamera','rgbd_camera','thermal_camera']),
-            sensors_bridge_args=self.get_sensors_bridge_args(),
-            gz_msgs_prefix=self._get_gz_msgs_prefix(),
-            px4AirframeId=self.get_px4_airframe_id(),
-            vacuum_gripper_plugins=self.get_vacuum_gripper_plugins_xml(),
-            sensor_displays=self.get_rviz_sensor_displays(),
-            tf_enabled=('true' if self.get_sensors_data() else 'false'),
-        )
+            save_xml(xml, urdf_path)
+            if fc.GuiUp:
+                QtCore.QCoreApplication.processEvents()
+            export_templates(
+                template_files,
+                project_path,
+                meshes_dir=meshes_dir,
+                package_name=package_name,
+                urdf_file=urdf_file,
+                fixed_frame=ros_name(self.get_root_link()),
+                xacro_wrapper_file=xacro_wrapper_file,
+                sensors_file=sensors_file,
+                sensors_urdf=sensors_urdf,
+                robot_name=robot_name,
+                cameras_topics_comma_sep=self.get_sensors_topics_by_types(sensor_types = ['camera','depth_camera','wideanglecamera','rgbd_camera','thermal_camera']),
+                sensors_bridge_args=self.get_sensors_bridge_args(),
+                gz_msgs_prefix=self._get_gz_msgs_prefix(),
+                px4AirframeId=self.get_px4_airframe_id(),
+                vacuum_gripper_plugins=self.get_vacuum_gripper_plugins_xml(),
+                sensor_displays=self.get_rviz_sensor_displays(),
+                tf_enabled=('true' if self.get_sensors_data() else 'false'),
+            )
+            if progress_bar is not None:
+                progress_bar.setValue(step + 1)
+                QtCore.QCoreApplication.processEvents()
+        finally:
+            if progress_bar is not None:
+                progress_bar.deleteLater()
 
         self.copy_custom_worlds(description_package_path / 'worlds')
 

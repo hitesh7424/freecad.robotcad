@@ -1,3 +1,15 @@
+# RobotCAD — Release v12.14.0
+
+**Date:** 2026-12-15
+
+## Updates
+
+- **Flat ROS 2 package export (`<ROS_WORKSPACE>/src/<package_name>`):** `export_urdf()` in `freecad/cross/robot_proxy.py` now defaults `OutputPath` to the sanitized robot name when empty, aborts cleanly if `ROS workspace` is unset after the settings prompt, and exports directly into `<ROS_WORKSPACE>/src/<package_name>/` without double-nesting `<package_name>/<package_name>/`.
+- **Overwrite / Rename prompt:** When `<ROS_WORKSPACE>/src/<package_name>` already exists, `export_urdf()` asks whether to **Overwrite**, **Rename**, or **Cancel** (instead of requiring "Select All" in the per-file dialog).
+- **UI responsiveness during export:** Added a status-bar progress bar and periodic `QCoreApplication.processEvents()` calls during link/joint/template export to prevent FreeCAD "not responding" popups.
+
+---
+
 # RobotCAD — Release v12.13.0
 
 **Date:** 2026-12-15
