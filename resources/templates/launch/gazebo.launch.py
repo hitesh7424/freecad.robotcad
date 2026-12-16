@@ -12,6 +12,7 @@ from launch.actions import OpaqueFunction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
+from launch.substitutions import NotSubstitution
 from launch.substitutions import PathJoinSubstitution
 from launch.substitutions import PythonExpression
 
@@ -121,6 +122,9 @@ def generate_launch_description():
         launch_arguments={{
             'use_sim_time': use_sim_time,
             'gazebo_scan': '{native_gazebo_scan}',
+            'gazebo_scan_visual': NotSubstitution(LaunchConfiguration('headless')),
+            'gazebo_model': '{robot_name}',
+            'gazebo_model_frame': '{ekf_base_frame}',
         }}.items(),
         condition=IfCondition('{has_lidars}'),
     )

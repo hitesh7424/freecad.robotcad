@@ -1,3 +1,12 @@
+# RobotCAD — Release v12.23.0
+
+**Date:** 2026-12-16
+
+- Added `GazeboScanVisual` to `resources/scripts/scan_merger.py` to render merged lidar endpoints as a Gazebo GUI `Marker_V` point marker parented to the robot model.
+- Wired `gazebo_scan_visual`, `gazebo_model`, and `gazebo_model_frame` launch arguments and node parameters in `resources/templates/launch/gazebo.launch.py` and `resources/templates/launch/scan_merger.launch.py`.
+
+---
+
 # RobotCAD — Release v12.22.1
 
 **Date:** 2026-12-16

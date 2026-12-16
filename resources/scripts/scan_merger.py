@@ -32,6 +32,7 @@ class GazeboScanPublisher:
             try:
                 node_type = import_module(transport_module).Node
                 self.message_type = import_module(f'{message_module}.laserscan_pb2').LaserScan
+                self.message_module = message_module
                 break
             except ImportError:
                 continue
@@ -64,6 +65,49 @@ class GazeboScanPublisher:
         return self.publisher.publish(message)
 
 
+class GazeboScanVisual:
+    """Draw measured lidar endpoints on a marker parented to the Gazebo model."""
+
+    def __init__(self, transport, model):
+        self.node = transport.node
+        self.model = model
+        bindings = transport.message_module
+        marker_bindings = import_module(f'{bindings}.marker_pb2')
+        self.marker_array = import_module(f'{bindings}.marker_v_pb2').Marker_V
+        self.marker_type = marker_bindings.Marker
+        self.reply_type = import_module(f'{bindings}.boolean_pb2').Boolean
+        self.last_publish_ns = None
+
+    def draw(self, points, model_to_scan, now_ns):
+        if self.last_publish_ns is not None and 0 <= now_ns - self.last_publish_ns < 100_000_000:
+            return
+        self.last_publish_ns = now_ns
+
+        request = self.marker_array()
+        marker = request.marker.add(ns=f'{self.model}/merged_scan', id=1, parent=self.model)
+        marker.type = self.marker_type.POINTS
+        marker.visibility = self.marker_type.GUI
+        marker.lifetime.nsec = 300_000_000
+        marker.pose.orientation.w = 1.0
+        if model_to_scan is not None:
+            translation = model_to_scan.translation
+            rotation = model_to_scan.rotation
+            marker.pose.position.x = translation.x
+            marker.pose.position.y = translation.y
+            marker.pose.position.z = translation.z
+            marker.pose.orientation.x = rotation.x
+            marker.pose.orientation.y = rotation.y
+            marker.pose.orientation.z = rotation.z
+            marker.pose.orientation.w = rotation.w
+        for x, y, z in points:
+            marker.point.add(x=x, y=y, z=z)
+        if marker.point:
+            marker.material.diffuse.r = 1.0
+            marker.material.diffuse.g = 0.45
+            marker.material.diffuse.a = 1.0
+            self.node.request('/marker_array', request, self.marker_array, self.reply_type, 10)
+
+
 class ScanMerger(Node):
     def __init__(self):
         super().__init__('scan_merger')
@@ -73,6 +117,9 @@ class ScanMerger(Node):
             ParameterDescriptor(description='Comma-separated raw lidar topics included in /scan.'),
         )
         self.declare_parameter('gazebo_scan', False, read_only)
+        self.declare_parameter('gazebo_scan_visual', False, read_only)
+        self.declare_parameter('gazebo_model', '', read_only)
+        self.declare_parameter('gazebo_model_frame', 'base_footprint', read_only)
         self.declare_parameter('available_scan_topics', '', read_only)
         self.declare_parameter('pointcloud_topics', '', read_only)
         self.declare_parameter('target_frame', 'base_link', read_only)
@@ -102,11 +149,20 @@ class ScanMerger(Node):
         self.angle_increment = math.tau / self.bins
         self.publisher = self.create_publisher(LaserScan, '/scan', 10)
         self.gazebo_scan = None
+        self.gazebo_visual = None
+        self.gazebo_model_frame = self.get_parameter('gazebo_model_frame').value
         if self.get_parameter('gazebo_scan').value:
             try:
                 self.gazebo_scan = GazeboScanPublisher()
             except (ImportError, RuntimeError) as error:
                 self.get_logger().error(f'Gazebo /scan is unavailable: {error}')
+            else:
+                model = self.get_parameter('gazebo_model').value
+                if model and self.get_parameter('gazebo_scan_visual').value:
+                    try:
+                        self.gazebo_visual = GazeboScanVisual(self.gazebo_scan, model)
+                    except (ImportError, AttributeError) as error:
+                        self.get_logger().warn(f'Gazebo scan visualization is unavailable: {error}')
         self.cloud_publisher = self.create_publisher(PointCloud2, '/scan/points', qos_profile_sensor_data)
         self.tf_buffer = Buffer(node=self)
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -267,9 +323,23 @@ class ScanMerger(Node):
         self.publisher.publish(scan)
         if self.gazebo_scan and self.gazebo_scan.publish(scan) is False:
             self.get_logger().warn('Could not publish Gazebo /scan', throttle_duration_sec=5)
-        if self.cloud_publisher.get_subscription_count():
+        publish_cloud = self.cloud_publisher.get_subscription_count()
+        if publish_cloud or self.gazebo_visual:
             points = np.concatenate(clouds).astype(np.float32, copy=False)
-            self.cloud_publisher.publish(create_cloud_xyz32(scan.header, points))
+            if publish_cloud:
+                self.cloud_publisher.publish(create_cloud_xyz32(scan.header, points))
+            if self.gazebo_visual:
+                try:
+                    transform = None
+                    if self.gazebo_model_frame != self.target_frame:
+                        transform = self.tf_buffer.lookup_transform(
+                            self.gazebo_model_frame, self.target_frame, reference_stamp,
+                        ).transform
+                    self.gazebo_visual.draw(points, transform, reference_stamp.nanoseconds)
+                except TransformException as error:
+                    self.get_logger().warn(
+                        f'Waiting for the Gazebo scan display transform: {error}', throttle_duration_sec=5,
+                    )
         self.last_stamp = reference_stamp
 
 
