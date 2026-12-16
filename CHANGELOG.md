@@ -1,3 +1,13 @@
+# RobotCAD — Release v12.25.0
+
+**Date:** 2026-12-17
+
+- Add Build Robot for selected CAD parts, FreeCAD assemblies, and an editable differential-drive starter.
+- Add Check Robot with selectable model issues. Validate link connectivity, joint endpoints, and limits before writing an export.
+- Include collision geometry, inertia, a wheel controller, and a Gazebo drive demo in the differential-drive starter.
+
+---
+
 # RobotCAD — Release v12.24.0
 
 **Date:** 2026-12-17
