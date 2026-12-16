@@ -224,6 +224,8 @@ def robot_from_urdf(
         create_without_solids: bool = False,
         remove_solid_splitter: bool = False,
         name: str = None,
+        *,
+        manage_transaction: bool = True,
 ) -> CrossRobot:
     """Creates a CROSS::Robot from URDF.
 
@@ -235,7 +237,8 @@ def robot_from_urdf(
       not called ``converted_robot``.
 
     """
-    doc.openTransaction(tr('Robot from URDF'))
+    if manage_transaction:
+        doc.openTransaction(tr('Robot from URDF'))
 
     pkg_name = ''
     if current_file.package_path:
@@ -347,7 +350,8 @@ def robot_from_urdf(
 
     progressBar.close()
     QtGui.QApplication.processEvents()
-    doc.commitTransaction()
+    if manage_transaction:
+        doc.commitTransaction()
     return robot
 
 

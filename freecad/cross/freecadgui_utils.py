@@ -210,7 +210,7 @@ def createBoundAbstract(obj, createPrimitive = createBox):
 def set_collision_appearance(boundObj):
     boundObjGui = fcgui.ActiveDocument.getObject(boundObj.Name)
     if is_fc_link(boundObj):
-        boundObjGui.ShapeMaterial = fc.Material(
+        material = fc.Material(
             DiffuseColor=(1.00,1.00,0.4),
             AmbientColor=(1.00,1.00,0.4),
             SpecularColor=(1.00,1.00,0.4),
@@ -218,7 +218,12 @@ def set_collision_appearance(boundObj):
             Shininess=(0.90),
             Transparency=(0.70),
         )
-        boundObjGui.OverrideMaterial = True
+        if hasattr(boundObjGui, 'ShapeMaterial'):
+            boundObjGui.ShapeMaterial = material
+        elif hasattr(boundObjGui, 'ShapeAppearance'):
+            boundObjGui.ShapeAppearance = (material,)
+        if hasattr(boundObjGui, 'OverrideMaterial'):
+            boundObjGui.OverrideMaterial = True
     else:
         # LineColor
         red   = 1.0  # 1 = 255

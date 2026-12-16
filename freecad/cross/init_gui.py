@@ -25,6 +25,7 @@ _COMMAND_MODULES = [
     'command_new_links_filled',
     'command_new_observer',
     'command_new_pose',
+    'command_build_robot',
     'command_new_robot',
     'command_explode_links',
     'command_new_trajectory',
@@ -181,6 +182,8 @@ class CrossWorkbench(fcgui.Workbench):
         """
         # The order here defines the order of the icons in the GUI.
         toolbar_commands = [
+            'BuildRobot',
+            'CheckRobot',
             'NewRobot',  # Defined in ./ui/command_new_robot.py.
             'ExplodeLinks',  # Defined in ./ui/command_explode_links.py.
             'NewLink',  # Defined in ./ui/command_new_link.py.
@@ -240,6 +243,8 @@ class CrossWorkbench(fcgui.Workbench):
         # Same as commands but with NewObserver and without Reload.
         menu_commands = [
             # Creation and editing.
+            'BuildRobot',
+            'CheckRobot',
             'NewRobot',  # Defined in ./ui/command_new_robot.py.
             'ExplodeLinks',  # Defined in ./ui/command_explode_links.py.
             'NewLink',  # Defined in ./ui/command_new_link.py.

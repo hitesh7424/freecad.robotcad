@@ -409,13 +409,13 @@ class JointProxy(ProxyBase):
     def get_robot(self) -> Optional[CrossRobot]:
         """Return the Cross::Robot this joint belongs to."""
         # TODO: as property.
-        if (
-            hasattr(self, '_robot')
-            and self._robot
-                and hasattr(self._robot, 'Group')
-                and (self.joint in self._robot.Group)
-        ):
-            return self._robot
+        robot = getattr(self, '_robot', None)
+        try:
+            if robot and self.joint in getattr(robot, 'Group', ()):
+                return robot
+        except ReferenceError:
+            # Undo or deletion can invalidate the cached FreeCAD object.
+            self._robot = None
         if not self.is_execute_ready():
             return None
         for o in self.joint.InList:

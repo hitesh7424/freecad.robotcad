@@ -1471,6 +1471,13 @@ if __name__ == '__main__':
         if not self.is_execute_ready():
             return None
 
+        from .robot_validation import check_robot
+
+        problems = [issue.message for issue in check_robot(self.robot) if issue.blocking]
+        if problems:
+            warn('\n'.join(problems), interactive)
+            return None
+
         while True:
             try:
                 description_package_path, package_name = self.get_export_destination()
@@ -2131,6 +2138,10 @@ if __name__ == '__main__':
             ]
             if missing_full_names:
                 from .controller_proxy import restore_controller_parameters
+                from .wb_utils import ROS2_CONTROLLERS_PATH
+
+                if not ROS2_CONTROLLERS_PATH.is_dir() or not any(ROS2_CONTROLLERS_PATH.iterdir()):
+                    git_init_submodules()
                 restored_full_names = restore_controller_parameters(controller)
                 for param_full_name in missing_full_names:
                     if param_full_name not in restored_full_names:
@@ -2198,10 +2209,6 @@ if __name__ == '__main__':
 
             return yaml_data
 
-
-        from .wb_utils import ROS2_CONTROLLERS_PATH
-        if not ROS2_CONTROLLERS_PATH.is_dir() or not any(ROS2_CONTROLLERS_PATH.iterdir()):
-            git_init_submodules()
 
         yaml_data = {}
         yaml_data['controller_manager'] = {'ros__parameters': {}}

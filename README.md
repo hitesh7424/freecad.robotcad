@@ -68,6 +68,12 @@ Video of creating controllable models: <br />
         1. Nvidia video cards container support
         1. README instruction how to use
 
+## Build your first robot
+
+- For CAD parts, select the parts and open **Build Robot**. Assign one base link and review each part's parent, joint type, and axis. Joint origins start at the child parts' CAD origins. For an existing FreeCAD Assembly, select it to use its joint frames and types.
+- For a simulation example, open **Build Robot → Differential drive** in a document. Set chassis length and width, wheel radius, and track width. The starter includes collision geometry, inertia, and wheel controller settings.
+- Select the result and run **Check Robot**. Select any issue to locate the corresponding object in FreeCAD. To try the starter, export it to a ROS 2 workspace, build and source the package, then launch `ros2 launch diff_drive_robot gazebo.launch.py`. Run `ros2 run diff_drive_robot demo_joints.py` to try the generated drive demo.
+
 # Here various installation options (choose one):
 Recomended FreeCAD version is 1.1.* AppImage. FreeCAD 1.2.*dev also can be used.
 
