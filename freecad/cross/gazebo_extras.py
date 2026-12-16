@@ -76,50 +76,16 @@ def inject_base_footprint(urdf_xml: ET.Element, root_link_name: str, z_offset: f
 
 
 
-def lidar_sensor_topics(sensors: dict) -> dict[str, tuple[str, str]]:
-    """Return exported lidar names, topics, and types for selection and launch."""
-    entries = {}
-    for name, data in sensors.items():
-        sensor = data['gazebo']['sensor']
-        topic = sensor.get('topic')
-        if topic and sensor['@type'] in {'gpu_lidar', 'gpu_ray', 'lidar', 'ray'}:
-            entries[name] = ('/' + topic.strip('/'), sensor['@type'])
-    return entries
-
-
-def scan_merge_export_options(sensors: dict, selection: list[str]) -> tuple:
-    """Resolve lidar inputs and reserve /scan for the merger on both transports."""
-    lidar_topics = lidar_sensor_topics(sensors)
-    occupied = set()
+def mapping_scan_topic(sensors: dict) -> str:
+    """Select one exported lidar topic for SLAM Toolbox and AMCL."""
+    topics = []
     for data in sensors.values():
-        topic = data['gazebo']['sensor'].get('topic')
-        if topic:
-            topic = '/' + topic.strip('/')
-            occupied.update((topic, topic + '/points'))
-
-    raw_topic = '/scan/raw'
-    while raw_topic in occupied or raw_topic + '/points' in occupied:
-        raw_topic += '_raw'
-    raw_aliases = {'/scan': raw_topic} if any(topic == '/scan' for topic, _ in lidar_topics.values()) else {}
-
-    requested = set(selection)
-    available = []
-    sources = []
-    pointcloud_sources = []
-    for name, (topic, sensor_type) in lidar_topics.items():
-        source = raw_aliases.get(topic, topic)
-        available.append(source)
-        if '*' in requested or {name, topic, topic.lstrip('/'), source} & requested:
-            sources.append(source)
-        sensor = sensors[name]['gazebo']['sensor']
-        vertical_scan = sensor.get('lidar', sensor.get('ray', {})).get('scan', {}).get('vertical', {})
-        # Gazebo can emit non-finite XYZ for a single vertical row.
-        if sensor_type in {'gpu_lidar', 'gpu_ray'} and str(vertical_scan.get('samples', 1)) != '1':
-            pointcloud_sources.append(source)
-    return (
-        ','.join(dict.fromkeys(available)), ','.join(dict.fromkeys(sources)),
-        ','.join(dict.fromkeys(pointcloud_sources)), raw_aliases,
-    )
+        sensor = data['gazebo']['sensor']
+        if sensor.get('topic') and sensor['@type'] in {'gpu_lidar', 'gpu_ray', 'lidar', 'ray'}:
+            topics.append('/' + sensor['topic'].lstrip('/'))
+    if '/scan' in topics or not topics:
+        return '/scan'
+    return topics[0]
 
 
 def apply_sensor_overrides(
@@ -242,6 +208,7 @@ def export_nav2_slam_files(
     robot_name: str,
     fixed_frame: str = 'odom',
     odom_base_frame: str = 'base_link',
+    scan_topic: str = '/scan',
 ) -> None:
     """Generate config/nav2_params.yaml, config/ekf.yaml, and launch/nav2_slam.launch.py."""
     config_dir = pkg_path / 'config'
@@ -282,7 +249,7 @@ def export_nav2_slam_files(
     (config_dir / 'ekf.yaml').write_text(yaml.safe_dump(ekf_yaml, sort_keys=False), encoding='utf-8')
 
     nav2_yaml = {
-        'amcl': {'ros__parameters': {'use_sim_time': True, 'base_frame_id': 'base_link', 'odom_frame_id': 'odom', 'scan_topic': 'scan'}},
+        'amcl': {'ros__parameters': {'use_sim_time': True, 'base_frame_id': 'base_link', 'odom_frame_id': 'odom', 'scan_topic': scan_topic}},
         'bt_navigator': {'ros__parameters': {'use_sim_time': True, 'global_frame': 'map', 'robot_base_frame': 'base_link'}},
         'controller_server': {
             'ros__parameters': {
@@ -303,7 +270,7 @@ def export_nav2_slam_files(
                 'odom_frame': 'odom',
                 'map_frame': 'map',
                 'base_frame': 'base_link',
-                'scan_topic': '/scan',
+                'scan_topic': scan_topic,
                 'mode': 'mapping',
             },
         },

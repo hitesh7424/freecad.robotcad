@@ -1,3 +1,11 @@
+# RobotCAD — Release v12.24.0
+
+**Date:** 2026-12-17
+
+- Remove merged lidar scans and the merged Gazebo and RViz displays. Export individual lidar topics with their original names and select a raw topic for generated mapping and localization.
+
+---
+
 # RobotCAD — Release v12.23.0
 
 **Date:** 2026-12-16

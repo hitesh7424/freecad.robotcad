@@ -12,7 +12,6 @@ from launch.actions import OpaqueFunction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
-from launch.substitutions import NotSubstitution
 from launch.substitutions import PathJoinSubstitution
 from launch.substitutions import PythonExpression
 
@@ -117,23 +116,11 @@ def generate_launch_description():
         }}.items(),
     )
 
-    scan_merger = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(str(pkg_share / 'launch' / 'scan_merger.launch.py')),
-        launch_arguments={{
-            'use_sim_time': use_sim_time,
-            'gazebo_scan': '{native_gazebo_scan}',
-            'gazebo_scan_visual': NotSubstitution(LaunchConfiguration('headless')),
-            'gazebo_model': '{robot_name}',
-            'gazebo_model_frame': '{ekf_base_frame}',
-        }}.items(),
-        condition=IfCondition('{has_lidars}'),
-    )
-
     gz_bridge_parameter = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
         arguments=[
-            '/clock@rosgraph_msgs/msg/Clock[{gz_msgs_prefix}.Clock',{sensors_bridge_args}{motion_bridges}{scan_gazebo_bridge}
+            '/clock@rosgraph_msgs/msg/Clock[{gz_msgs_prefix}.Clock',{sensors_bridge_args}{motion_bridges}
         ],
         output='screen',
         parameters=[{{
@@ -203,7 +190,6 @@ def generate_launch_description():
         OpaqueFunction(function=start_gazebo),
         spawn,
         gz_bridge_parameter,
-        scan_merger,
         *([gz_bridge_camera] if camera_topics else []),
         ekf_node,
         offboard_control,
