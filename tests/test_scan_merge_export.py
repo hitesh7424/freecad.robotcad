@@ -10,8 +10,12 @@ export_options = runpy.run_path(str(
 ))['scan_merge_export_options']
 
 
-def sensor(sensor_type, topic):
-    return {'gazebo': {'sensor': {'@type': sensor_type, 'topic': topic}}}
+def sensor(sensor_type, topic, rows=3):
+    return {'gazebo': {'sensor': {
+        '@type': sensor_type,
+        'topic': topic,
+        'lidar': {'scan': {'vertical': {'samples': rows}}},
+    }}}
 
 
 class ScanMergeExportTest(unittest.TestCase):
@@ -24,16 +28,19 @@ class ScanMergeExportTest(unittest.TestCase):
         }
         self.assertEqual(
             export_options(sensors, ['front', '/rear/scan']),
-            ('/scan/raw_raw,/rear/scan,/lift/scan', '/scan/raw_raw,/rear/scan', '/scan/raw_raw,/lift/scan', [
-                ('/scan', '/scan/raw_raw'), ('/scan/points', '/scan/raw_raw/points'),
-            ]),
+            ('/scan/raw_raw,/rear/scan,/lift/scan', '/scan/raw_raw,/rear/scan', '/scan/raw_raw,/lift/scan',
+             {'/scan': '/scan/raw_raw'}),
         )
+
+    def test_single_vertical_row_uses_laser_scan(self):
+        sensors = {'front': sensor('gpu_lidar', '/front', rows=1)}
+        self.assertEqual(export_options(sensors, ['*']), ('/front', '/front', '', {}))
 
     def test_all_and_disabled_defaults(self):
         sensors = {
             'left': sensor('gpu_lidar', '/left'),
             'right': sensor('gpu_lidar', '/right'),
         }
-        self.assertEqual(export_options(sensors, ['*']), ('/left,/right', '/left,/right', '/left,/right', []))
-        self.assertEqual(export_options(sensors, []), ('/left,/right', '', '/left,/right', []))
-        self.assertEqual(export_options({}, ['*']), ('', '', '', []))
+        self.assertEqual(export_options(sensors, ['*']), ('/left,/right', '/left,/right', '/left,/right', {}))
+        self.assertEqual(export_options(sensors, []), ('/left,/right', '', '/left,/right', {}))
+        self.assertEqual(export_options({}, ['*']), ('', '', '', {}))

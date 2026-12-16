@@ -118,16 +118,18 @@ def generate_launch_description():
 
     scan_merger = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(str(pkg_share / 'launch' / 'scan_merger.launch.py')),
-        launch_arguments={{'use_sim_time': use_sim_time}}.items(),
+        launch_arguments={{
+            'use_sim_time': use_sim_time,
+            'gazebo_scan': '{native_gazebo_scan}',
+        }}.items(),
         condition=IfCondition('{has_lidars}'),
     )
 
     gz_bridge_parameter = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
-        remappings={scan_raw_remaps},
         arguments=[
-            '/clock@rosgraph_msgs/msg/Clock[{gz_msgs_prefix}.Clock',{sensors_bridge_args}{motion_bridges}
+            '/clock@rosgraph_msgs/msg/Clock[{gz_msgs_prefix}.Clock',{sensors_bridge_args}{motion_bridges}{scan_gazebo_bridge}
         ],
         output='screen',
         parameters=[{{

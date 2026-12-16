@@ -11,6 +11,7 @@ def motion_systems(
     msgs='gz.msgs',
     raw_odom_topic='/odom',
     raw_tf_topic='/tf',
+    odom_base_frame=None,
 ):
     """Return model plugins and directional ROS bridge arguments."""
     gazebo = ET.Element('gazebo')
@@ -43,7 +44,7 @@ def motion_systems(
                 ('wheel_radius', radius), ('wheel_separation', spacing),
                 ('topic', '/cmd_vel'), ('odom_topic', raw_odom_topic), ('tf_topic', raw_tf_topic),
                 ('frame_id', params.get('odom_frame_id') or 'odom'),
-                ('child_frame_id', params.get('base_frame_id') or base_link),
+                ('child_frame_id', odom_base_frame or params.get('base_frame_id') or base_link),
             ])
             bridges.extend(['/cmd_vel@geometry_msgs/msg/Twist]' + msgs + '.Twist',
                             f'{raw_odom_topic}@nav_msgs/msg/Odometry[' + msgs + '.Odometry',

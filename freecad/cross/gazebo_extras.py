@@ -88,7 +88,7 @@ def lidar_sensor_topics(sensors: dict) -> dict[str, tuple[str, str]]:
 
 
 def scan_merge_export_options(sensors: dict, selection: list[str]) -> tuple:
-    """Resolve the selected lidar inputs and reserve ROS /scan for the merger."""
+    """Resolve lidar inputs and reserve /scan for the merger on both transports."""
     lidar_topics = lidar_sensor_topics(sensors)
     occupied = set()
     for data in sensors.values():
@@ -100,24 +100,25 @@ def scan_merge_export_options(sensors: dict, selection: list[str]) -> tuple:
     raw_topic = '/scan/raw'
     while raw_topic in occupied or raw_topic + '/points' in occupied:
         raw_topic += '_raw'
-    remaps = []
-    if any(topic == '/scan' for topic, _ in lidar_topics.values()):
-        remaps = [('/scan', raw_topic), ('/scan/points', raw_topic + '/points')]
+    raw_aliases = {'/scan': raw_topic} if any(topic == '/scan' for topic, _ in lidar_topics.values()) else {}
 
     requested = set(selection)
     available = []
     sources = []
     pointcloud_sources = []
     for name, (topic, sensor_type) in lidar_topics.items():
-        source = raw_topic if topic == '/scan' else topic
+        source = raw_aliases.get(topic, topic)
         available.append(source)
         if '*' in requested or {name, topic, topic.lstrip('/'), source} & requested:
             sources.append(source)
-        if sensor_type in {'gpu_lidar', 'gpu_ray'}:
+        sensor = sensors[name]['gazebo']['sensor']
+        vertical_scan = sensor.get('lidar', sensor.get('ray', {})).get('scan', {}).get('vertical', {})
+        # Gazebo can emit non-finite XYZ for a single vertical row.
+        if sensor_type in {'gpu_lidar', 'gpu_ray'} and str(vertical_scan.get('samples', 1)) != '1':
             pointcloud_sources.append(source)
     return (
         ','.join(dict.fromkeys(available)), ','.join(dict.fromkeys(sources)),
-        ','.join(dict.fromkeys(pointcloud_sources)), remaps,
+        ','.join(dict.fromkeys(pointcloud_sources)), raw_aliases,
     )
 
 
@@ -240,6 +241,7 @@ def export_nav2_slam_files(
     package_name: str,
     robot_name: str,
     fixed_frame: str = 'odom',
+    odom_base_frame: str = 'base_link',
 ) -> None:
     """Generate config/nav2_params.yaml, config/ekf.yaml, and launch/nav2_slam.launch.py."""
     config_dir = pkg_path / 'config'
@@ -247,15 +249,16 @@ def export_nav2_slam_files(
     config_dir.mkdir(parents=True, exist_ok=True)
     launch_dir.mkdir(parents=True, exist_ok=True)
 
+    publish_ekf_tf = odom_base_frame != 'base_footprint'
     ekf_yaml = {
         'ekf_filter_node': {
             'ros__parameters': {
                 'frequency': 30.0,
                 'two_d_mode': True,
-                'publish_tf': True,
+                'publish_tf': publish_ekf_tf,
                 'map_frame': 'map',
                 'odom_frame': fixed_frame or 'odom',
-                'base_link_frame': 'base_link',
+                'base_link_frame': odom_base_frame,
                 'world_frame': fixed_frame or 'odom',
                 'odom0': '/odom',
                 'odom0_config': [
@@ -310,10 +313,10 @@ def export_nav2_slam_files(
     nav2_launch = f'''from pathlib import Path
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
-from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -325,7 +328,10 @@ def generate_launch_description():
         executable='ekf_node',
         name='ekf_filter_node',
         output='screen',
-        parameters=[str(pkg_share / 'config' / 'ekf.yaml'), {{'use_sim_time': use_sim_time}}],
+        parameters=[str(pkg_share / 'config' / 'ekf.yaml'), {{
+            'use_sim_time': use_sim_time,
+            'publish_tf': ParameterValue(LaunchConfiguration('publish_ekf_tf'), value_type=bool),
+        }}],
     )
 
     slam_node = Node(
@@ -338,6 +344,7 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument('use_sim_time', default_value='true'),
+        DeclareLaunchArgument('publish_ekf_tf', default_value='{str(publish_ekf_tf).lower()}'),
         ekf_node,
         slam_node,
     ])

@@ -21,6 +21,7 @@ def generate_launch_description():
         DeclareLaunchArgument('scan_min_height', default_value='-0.2'),
         DeclareLaunchArgument('scan_max_height', default_value='0.5'),
         DeclareLaunchArgument('use_sim_time', default_value='true'),
+        DeclareLaunchArgument('gazebo_scan', default_value='false'),
         Node(
             package='{package_name}',
             executable='scan_merger.py',
@@ -28,6 +29,7 @@ def generate_launch_description():
             output='screen',
             parameters=[{{
                 'scan_topics': ParameterValue(LaunchConfiguration('scan_topics'), value_type=str),
+                'gazebo_scan': ParameterValue(LaunchConfiguration('gazebo_scan'), value_type=bool),
                 'available_scan_topics': available_topics,
                 'pointcloud_topics': {scan_pointcloud_topics},
                 'target_frame': LaunchConfiguration('scan_target_frame'),

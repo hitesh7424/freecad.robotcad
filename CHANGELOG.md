@@ -1,3 +1,13 @@
+# RobotCAD — Release v12.22.0
+
+**Date:** 2026-12-16
+
+- Compute `base_footprint` z-offset from the robot's lowest modeled geometry in its zero-joint pose (`LinkProxy.minimum_geometry_z()`, `RobotProxy.get_base_footprint_offset()`), and align diff-drive odometry and EKF/Nav2 `base_link_frame` (`publish_ekf_tf`) with `base_footprint` when enabled.
+- Update `scan_merger.py` and Gazebo launch/bridge export to reserve `/scan` on both ROS and Gazebo transports, publish merged `/scan/points` (`PointCloud2`), optionally publish merged Gazebo `/scan`, and skip single-vertical-row lidars for pointcloud merging.
+- Add `AGENTS.md`, `tests/test_base_footprint.py`, and minor updates to `README.md` and `.github/FUNDING.yml`.
+
+---
+
 # RobotCAD — Release v12.21.0
 
 **Date:** 2026-12-16

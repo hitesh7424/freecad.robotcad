@@ -14,15 +14,14 @@ class MergedScanDialog(QtGui.QDialog):
 
         sensors = robot.Proxy.get_sensors_data()
         entries = lidar_sensor_topics(sensors)
-        _, selected, _, remaps = scan_merge_export_options(sensors, robot.MergedScanLidars)
+        _, selected, _, aliases = scan_merge_export_options(sensors, robot.MergedScanLidars)
         selected = set(selected.split(','))
-        ros_topics = dict(remaps)
 
         layout = QtGui.QVBoxLayout(self)
         layout.addWidget(QtGui.QLabel('Select the lidar and distance topics to include in /scan.'))
         self.topics = QtGui.QListWidget(self)
         for name, (source, _) in entries.items():
-            topic = ros_topics.get(source, source)
+            topic = aliases.get(source, source)
             item = QtGui.QListWidgetItem(f'{topic}  ({name})', self.topics)
             item.setData(QtCore.Qt.UserRole, name)
             item.setFlags(item.flags() | QtCore.Qt.ItemIsUserCheckable)

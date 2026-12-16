@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Project selected lidar returns into one planar ROS LaserScan."""
+"""Merge selected lidar returns and publish planar and 3D views."""
 
 from collections import deque
+from importlib import import_module
 import math
 
 import numpy as np
@@ -14,8 +15,53 @@ from rclpy.qos import qos_profile_sensor_data
 from rclpy.signals import SignalHandlerOptions
 from rclpy.time import Time
 from sensor_msgs.msg import LaserScan, PointCloud2
-from sensor_msgs_py.point_cloud2 import read_points_numpy
+from sensor_msgs_py.point_cloud2 import create_cloud_xyz32, read_points_numpy
 from tf2_ros import Buffer, TransformException, TransformListener
+
+
+class GazeboScanPublisher:
+    """Publish the same bins on Gazebo Transport without angle-based truncation."""
+
+    def __init__(self):
+        for transport_module, message_module in (
+            ('gz.transport', 'gz.msgs'),
+            ('gz.transport15', 'gz.msgs12'),
+            ('gz.transport14', 'gz.msgs11'),
+            ('gz.transport13', 'gz.msgs10'),
+        ):
+            try:
+                node_type = import_module(transport_module).Node
+                self.message_type = import_module(f'{message_module}.laserscan_pb2').LaserScan
+                break
+            except ImportError:
+                continue
+        else:
+            raise ImportError('Gazebo Transport and Messages Python bindings are unavailable')
+
+        self.node = node_type()
+        self.publisher = self.node.advertise('/scan', self.message_type)
+        if hasattr(self.publisher, 'valid') and not self.publisher.valid():
+            raise RuntimeError('Could not advertise Gazebo /scan')
+
+    def publish(self, scan):
+        message = self.message_type(
+            frame=scan.header.frame_id,
+            angle_min=scan.angle_min,
+            angle_max=scan.angle_max,
+            angle_step=scan.angle_increment,
+            range_min=scan.range_min,
+            range_max=scan.range_max,
+            count=len(scan.ranges),
+            vertical_count=1,
+            ranges=scan.ranges,
+            intensities=scan.intensities,
+        )
+        message.header.stamp.sec = scan.header.stamp.sec
+        message.header.stamp.nsec = scan.header.stamp.nanosec
+        message.header.data.add(key='frame_id', value=[scan.header.frame_id])
+        if hasattr(self.publisher, 'publish_raw'):
+            return self.publisher.publish_raw(message.SerializeToString(), message.DESCRIPTOR.full_name)
+        return self.publisher.publish(message)
 
 
 class ScanMerger(Node):
@@ -26,6 +72,7 @@ class ScanMerger(Node):
             'scan_topics', '',
             ParameterDescriptor(description='Comma-separated raw lidar topics included in /scan.'),
         )
+        self.declare_parameter('gazebo_scan', False, read_only)
         self.declare_parameter('available_scan_topics', '', read_only)
         self.declare_parameter('pointcloud_topics', '', read_only)
         self.declare_parameter('target_frame', 'base_link', read_only)
@@ -54,6 +101,13 @@ class ScanMerger(Node):
             raise ValueError('Invalid merged scan bounds, bins, or timestamp limits')
         self.angle_increment = math.tau / self.bins
         self.publisher = self.create_publisher(LaserScan, '/scan', 10)
+        self.gazebo_scan = None
+        if self.get_parameter('gazebo_scan').value:
+            try:
+                self.gazebo_scan = GazeboScanPublisher()
+            except (ImportError, RuntimeError) as error:
+                self.get_logger().error(f'Gazebo /scan is unavailable: {error}')
+        self.cloud_publisher = self.create_publisher(PointCloud2, '/scan/points', qos_profile_sensor_data)
         self.tf_buffer = Buffer(node=self)
         self.tf_listener = TransformListener(self.tf_buffer, self)
         self.samples = {}
@@ -152,7 +206,7 @@ class ScanMerger(Node):
         )
         angles = np.arctan2(points[valid, 1], points[valid, 0])
         bins = np.rint((angles + math.pi) / self.angle_increment).astype(np.intp) % self.bins
-        return bins, distances[valid]
+        return bins, distances[valid], points[valid]
 
     def merge(self):
         self.update_inputs()
@@ -186,10 +240,12 @@ class ScanMerger(Node):
         reference_stamp = newest
 
         ranges = np.full(self.bins, np.inf, dtype=np.float32)
+        clouds = []
         try:
             for stamp, message in batch:
-                bins, distances = self.project(message, stamp, reference_stamp)
+                bins, distances, points = self.project(message, stamp, reference_stamp)
                 np.minimum.at(ranges, bins, distances)
+                clouds.append(points)
         except TransformException as error:
             self.get_logger().warn(f'Waiting for lidar transforms: {error}', throttle_duration_sec=5)
             return
@@ -209,6 +265,11 @@ class ScanMerger(Node):
             scan.scan_time = (reference_stamp - self.last_stamp).nanoseconds / 1e9
         scan.ranges = ranges.tolist()
         self.publisher.publish(scan)
+        if self.gazebo_scan and self.gazebo_scan.publish(scan) is False:
+            self.get_logger().warn('Could not publish Gazebo /scan', throttle_duration_sec=5)
+        if self.cloud_publisher.get_subscription_count():
+            points = np.concatenate(clouds).astype(np.float32, copy=False)
+            self.cloud_publisher.publish(create_cloud_xyz32(scan.header, points))
         self.last_stamp = reference_stamp
 
 

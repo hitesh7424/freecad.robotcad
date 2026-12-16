@@ -543,7 +543,7 @@ class RobotProxy(ProxyBase):
         )
         add_property(
             obj, 'App::PropertyBool', 'AddBaseFootprint', 'Gazebo',
-            'Add a base_footprint link and fixed joint above base_link in URDF.',
+            'Add base_footprint at the bottom of the modeled robot in its zero-joint pose.',
             True,
         )
         add_property(
@@ -614,6 +614,7 @@ class RobotProxy(ProxyBase):
         world_file: str,
         motion_bridges: list[str],
         joints: list,
+        odom_base_frame: str,
     ) -> None:
         worlds_dir = description_package_path / 'worlds'
         worlds_dir.mkdir(parents=True, exist_ok=True)
@@ -677,6 +678,7 @@ class RobotProxy(ProxyBase):
                 package_name,
                 get_valid_urdf_name(ros_name(self.robot)),
                 str(getattr(self.robot, 'RvizFixedFrame', 'odom') or 'odom'),
+                odom_base_frame=odom_base_frame,
             )
 
     @staticmethod
@@ -1290,6 +1292,22 @@ if __name__ == '__main__':
                 return joint
         return None
 
+    def get_base_footprint_offset(self) -> float:
+        """Return the height of the URDF root over the modeled ground in meters."""
+        lowest = None
+        visited = set()
+        for chain in self.get_chains():
+            pose = fc.Placement()
+            for link, joint in grouper(chain, 2):
+                if link not in visited:
+                    visited.add(link)
+                    height = link.Proxy.minimum_geometry_z(pose)
+                    if height is not None:
+                        lowest = height if lowest is None else min(lowest, height)
+                if joint:
+                    pose = pose * joint.Origin
+        return round(-lowest * 0.001, 9) if lowest is not None else 0.0
+
     def get_root_link(self) -> Optional[CrossLink]:
         """Return the root link of the robot."""
         chains = self.get_chains(check_kinematics=False)
@@ -1608,12 +1626,15 @@ if __name__ == '__main__':
             sensors_file = get_sensors_file_name(robot_name)
 
             sensors = self.get_sensors_data()
-            all_scan_topics, scan_topics, scan_cloud_topics, scan_remaps = (
+            all_scan_topics, scan_topics, scan_cloud_topics, scan_aliases = (
                 gazebo_extras.scan_merge_export_options(
                     sensors, getattr(self.robot, 'MergedScanLidars', ['*']),
                 )
             )
-            sensors_urdf = self.get_sensors_xml()
+            for name, (topic, _) in gazebo_extras.lidar_sensor_topics(sensors).items():
+                if topic in scan_aliases:
+                    sensors[name]['gazebo']['sensor']['topic'] = scan_aliases[topic]
+            sensors_urdf = self.get_sensors_xml(sensors)
             imu_link_name = ''
             for lnk in links:
                 if 'imu' in ros_name(lnk).lower():
@@ -1628,6 +1649,12 @@ if __name__ == '__main__':
             )
 
             auto_ekf = bool(getattr(self.robot, 'AutoStartEkf', True))
+            root_name = get_valid_urdf_name(ros_name(root_link))
+            add_footprint = (
+                getattr(self.robot, 'AddBaseFootprint', True)
+                and xml.find("./link[@name='base_footprint']") is None
+            )
+            odom_base_frame = 'base_footprint' if add_footprint else root_name
             robot_controllers_yaml = self.get_robot_controllers_yaml()
             motion_xml, motion_bridges = motion_systems(
                 robot_controllers_yaml, {
@@ -1638,8 +1665,9 @@ if __name__ == '__main__':
                         'velocity': j.Velocity * 0.001 if j.Type == 'prismatic' else radians(j.Velocity),
                     } for j in joints
                 },
-                get_valid_urdf_name(ros_name(root_link)),
+                root_name,
                 self._get_gz_msgs_prefix(),
+                odom_base_frame=odom_base_frame if odom_base_frame == 'base_footprint' else None,
                 raw_odom_topic='/wheel/odom' if auto_ekf else '/odom',
                 raw_tf_topic='/wheel/tf' if auto_ekf else '/tf',
             )
@@ -1650,8 +1678,10 @@ if __name__ == '__main__':
 
             gazebo_world_file, gazebo_headless, demo_install_cmake = self._resolve_gazebo_export_args()
 
-            if getattr(self.robot, 'AddBaseFootprint', True):
-                gazebo_extras.inject_base_footprint(xml, get_valid_urdf_name(ros_name(root_link)))
+            if add_footprint:
+                gazebo_extras.inject_base_footprint(
+                    xml, root_name, z_offset=self.get_base_footprint_offset(),
+                )
 
             save_xml(xml, urdf_path)
             if fc.GuiUp:
@@ -1681,17 +1711,21 @@ if __name__ == '__main__':
                 simulated_joint_states=bool(motion_bridges),
                 robot_name=robot_name,
                 cameras_topics_comma_sep=self.get_sensors_topics_by_types(sensor_types = ['camera','depth_camera','wideanglecamera','rgbd_camera','thermal_camera']),
-                sensors_bridge_args=self.get_sensors_bridge_args(),
+                sensors_bridge_args=self.get_sensors_bridge_args(sensors),
                 gz_msgs_prefix=self._get_gz_msgs_prefix(),
                 px4AirframeId=self.get_px4_airframe_id(),
                 vacuum_gripper_plugins=self.get_vacuum_gripper_plugins_xml(),
-                sensor_displays=self.get_rviz_sensor_displays(scan_remaps, bool(all_scan_topics)),
+                sensor_displays=self.get_rviz_sensor_displays(sensors, bool(all_scan_topics)),
                 has_lidars=str(bool(all_scan_topics)).lower(),
                 scan_available_topics=repr(all_scan_topics),
                 scan_topics_default=repr(scan_topics),
                 scan_pointcloud_topics=repr(scan_cloud_topics),
-                scan_target_frame=repr(get_valid_urdf_name(ros_name(root_link))),
-                scan_raw_remaps=repr(scan_remaps),
+                scan_target_frame=repr(root_name),
+                native_gazebo_scan=str(self._get_gz_msgs_prefix() == 'gz.msgs').lower(),
+                scan_gazebo_bridge=(
+                    '\n            ' + repr('/scan@sensor_msgs/msg/LaserScan]ignition.msgs.LaserScan') + ','
+                    if all_scan_topics and self._get_gz_msgs_prefix() == 'ignition.msgs' else ''
+                ),
                 tf_enabled=('true' if self.get_sensors_data() else 'false'),
                 gazebo_world_file=gazebo_world_file,
                 gazebo_headless=gazebo_headless,
@@ -1702,7 +1736,7 @@ if __name__ == '__main__':
                 spawn_z=str(getattr(self.robot, 'SpawnZ', 0.15)),
                 spawn_yaw=f'{spawn_yaw_rad:.6g}',
                 use_ekf_default=('true' if auto_ekf else 'false'),
-                ekf_base_frame=('base_footprint' if getattr(self.robot, 'AddBaseFootprint', True) else get_valid_urdf_name(ros_name(root_link))),
+                ekf_base_frame=odom_base_frame,
             )
             self._finalize_gazebo_world_and_demo(
                 description_package_path,
@@ -1710,6 +1744,7 @@ if __name__ == '__main__':
                 gazebo_world_file,
                 motion_bridges,
                 joints,
+                odom_base_frame,
             )
             if progress_bar is not None:
                 progress_bar.setValue(step + 1)
@@ -1783,10 +1818,12 @@ if __name__ == '__main__':
                 callback = copy_worlds_files_wrapper
             )    
 
-    def get_sensors_xml(self) -> str:
+    def get_sensors_xml(self, sensors=None) -> str:
 
         sensors_xml = ''
-        for sensor_xml_as_dict in self.get_sensors_data().values():
+        if sensors is None:
+            sensors = self.get_sensors_data()
+        for sensor_xml_as_dict in sensors.values():
             sensors_xml += '\n\n' + sdf_dict_to_xml(sensor_xml_as_dict, full_document = False, pretty = True)
 
         return sensors_xml
@@ -1835,7 +1872,7 @@ if __name__ == '__main__':
             return 'ignition.msgs'
         return 'gz.msgs'
 
-    def get_sensors_bridge_args(self) -> str:
+    def get_sensors_bridge_args(self, sensors=None) -> str:
         """Return comma-separated parameter_bridge arguments for all non-camera sensors.
 
         Maps Gz sensor topics to ROS2 topics with correct message types for
@@ -1866,7 +1903,9 @@ if __name__ == '__main__':
         pointcloud_types = ['depth_camera', 'rgbd_camera', 'gpu_lidar', 'gpu_ray', 'lidar', 'ray']
 
         args = []
-        for sensor_xml_as_dict in self.get_sensors_data().values():
+        if sensors is None:
+            sensors = self.get_sensors_data()
+        for sensor_xml_as_dict in sensors.values():
             try:
                 sensor_type = sensor_xml_as_dict['gazebo']['sensor']['@type']
                 topic = sensor_xml_as_dict['gazebo']['sensor']['topic']
@@ -1885,20 +1924,25 @@ if __name__ == '__main__':
 
         return ''.join('\n            ' + arg + ',' for arg in args)
 
-    def get_rviz_sensor_displays(self, scan_remaps=(), show_merged_scan=False) -> str:
+    def get_rviz_sensor_displays(self, sensors=None, show_merged_scan=False) -> str:
         """Return YAML display entries for RViz2 based on the robot's sensors."""
         displays: list[str] = []
-        lidar_topics = dict(scan_remaps)
         if show_merged_scan:
             displays.append(
-                '    - Class: rviz_default_plugins/LaserScan\n'
+                '    - Class: rviz_default_plugins/PointCloud2\n'
+                '      Color Transformer: FlatColor\n'
                 '      Enabled: true\n'
-                '      Name: Merged lidar scan\n'
+                '      Name: Merged lidar points\n'
+                '      Size (m): 0.03\n'
+                '      Style: Flat Squares\n'
                 '      Topic:\n'
-                '        Value: /scan\n'
+                '        Reliability Policy: Best Effort\n'
+                '        Value: /scan/points\n'
                 '      Value: true'
             )
-        for sensor_name, sensor_xml_as_dict in self.get_sensors_data().items():
+        if sensors is None:
+            sensors = self.get_sensors_data()
+        for sensor_name, sensor_xml_as_dict in sensors.items():
             try:
                 sensor = sensor_xml_as_dict['gazebo']['sensor']
                 sensor_type = sensor['@type']
@@ -1910,7 +1954,6 @@ if __name__ == '__main__':
                 topic = '/' + topic
 
             if sensor_type in ('gpu_lidar', 'gpu_ray', 'lidar', 'ray'):
-                topic = lidar_topics.get(topic, topic)
                 displays.append(
                     f"    - Class: rviz_default_plugins/LaserScan\n"
                     f"      Enabled: true\n"

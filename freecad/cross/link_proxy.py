@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from math import isfinite
 from pathlib import Path
 from typing import NewType, List, Optional, cast
 import xml.etree.ElementTree as et
@@ -761,6 +762,34 @@ class LinkProxy(ProxyBase):
         refresh_objects_trees(
             list(link.Real) + list(link.Visual) + list(link.Collision),
         )
+
+    def minimum_geometry_z(self, link_pose: fc.Placement) -> Optional[float]:
+        """Return the lowest modeled point in millimeters in the supplied frame."""
+        link = self.link
+        elements = link.Collision or link.Real or link.Visual
+        lowest = None
+        for element in elements:
+            for geometry in urdf_collision_from_object(
+                element, package_name='footprint', placement=link.MountedPlacement,
+            ):
+                obj = geometry.object
+                pose = link_pose * geometry.placement
+                if is_primitive(obj):
+                    # Primitive export places the shape using the link matrix.
+                    pose = pose * obj.Placement.inverse()
+                if hasattr(obj, 'Shape') and not obj.Shape.isNull():
+                    shape = obj.Shape.copy()
+                    shape.Placement = pose * shape.Placement
+                    bounds = shape.optimalBoundingBox()
+                elif hasattr(obj, 'Mesh') and obj.Mesh.CountPoints:
+                    mesh = obj.Mesh.copy()
+                    mesh.transform(pose.toMatrix())
+                    bounds = mesh.BoundBox
+                else:
+                    continue
+                if bounds.isValid() and isfinite(bounds.ZMin):
+                    lowest = bounds.ZMin if lowest is None else min(lowest, bounds.ZMin)
+        return lowest
 
     def export_urdf(
         self,
