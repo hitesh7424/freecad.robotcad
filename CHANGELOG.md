@@ -1,3 +1,11 @@
+# RobotCAD — Release v12.21.0
+
+**Date:** 2026-12-16
+
+- Exported ROS 2 packages merge selected lidar returns into a TF-aligned `/scan` for mapping and navigation. Set the robot’s `MergedScanLidars` property or override the generated `scan_topics` launch argument. The bridge moves an existing raw `/scan` to `/scan/raw` by default.
+
+---
+
 # RobotCAD — Release v12.18.0
 
 **Date:** 2026-12-16

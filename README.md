@@ -182,6 +182,33 @@ Check $USER env var in your OS like `echo $USER`. If it is empty remove RobotCAD
 Set the collisions for each link. If you know the assembled robot’s mass, enter it in **Robot → Inertial Parameters → Custom Weight** (for example, `20 kg`). RobotCAD reserves manually assigned link masses and distributes the remaining mass by the solid volume of each link’s **Real** geometry. **Calculated Density** shows the effective density. Editing the weight, running **Calculate mass and inertia**, or exporting the URDF refreshes the results. A value of `0 kg` selects the existing material-based calculation.
 
 # Screenshots
+### Merge lidar scans for mapping
+
+Right-click the robot and open **Configure Merged Scan Topics** to see every exported
+lidar and distance topic and select the inputs for `/scan`. The robot property
+`MergedScanLidars` stores the selection. The default `*` selects all exported lidars.
+Clear all checkboxes to leave the merged scan idle. The Gazebo launch can override
+this selection:
+
+```bash
+ros2 launch my_robot gazebo.launch.py scan_topics:=/scan/raw,/rear_lidar/scan
+```
+
+Use `ros2 param get /scan_merger available_scan_topics` to list the choices and
+`ros2 param set /scan_merger scan_topics /scan/raw,/rear_lidar/scan` to change them
+while the node is running.
+
+The generated merger publishes `sensor_msgs/msg/LaserScan` on `/scan`. A lidar
+that previously published to ROS `/scan` is bridged to `/scan/raw` by default.
+Other raw topics stay accessible. GPU lidars contribute their point clouds, and
+other lidar types contribute their LaserScan returns. The merger transforms the
+returns at their timestamps using TF, applies a height window, and keeps the
+nearest return in each angular bin. Use `scan_min_height` and `scan_max_height`
+to set that window relative to `scan_target_frame`. Exclude lift-clearance lidars
+from the mapping scan if they measure the payload. SLAM Toolbox already reads
+`/scan`; the individual lidar topics retain the original sensor origins for
+applications such as obstacle-layer ray clearing.
+
 ### Launched RViz and Gazebo using generated code:
 
 RViz

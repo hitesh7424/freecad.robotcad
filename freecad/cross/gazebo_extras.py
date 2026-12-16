@@ -75,6 +75,52 @@ def inject_base_footprint(urdf_xml: ET.Element, root_link_name: str, z_offset: f
     return urdf_xml
 
 
+
+def lidar_sensor_topics(sensors: dict) -> dict[str, tuple[str, str]]:
+    """Return exported lidar names, topics, and types for selection and launch."""
+    entries = {}
+    for name, data in sensors.items():
+        sensor = data['gazebo']['sensor']
+        topic = sensor.get('topic')
+        if topic and sensor['@type'] in {'gpu_lidar', 'gpu_ray', 'lidar', 'ray'}:
+            entries[name] = ('/' + topic.strip('/'), sensor['@type'])
+    return entries
+
+
+def scan_merge_export_options(sensors: dict, selection: list[str]) -> tuple:
+    """Resolve the selected lidar inputs and reserve ROS /scan for the merger."""
+    lidar_topics = lidar_sensor_topics(sensors)
+    occupied = set()
+    for data in sensors.values():
+        topic = data['gazebo']['sensor'].get('topic')
+        if topic:
+            topic = '/' + topic.strip('/')
+            occupied.update((topic, topic + '/points'))
+
+    raw_topic = '/scan/raw'
+    while raw_topic in occupied or raw_topic + '/points' in occupied:
+        raw_topic += '_raw'
+    remaps = []
+    if any(topic == '/scan' for topic, _ in lidar_topics.values()):
+        remaps = [('/scan', raw_topic), ('/scan/points', raw_topic + '/points')]
+
+    requested = set(selection)
+    available = []
+    sources = []
+    pointcloud_sources = []
+    for name, (topic, sensor_type) in lidar_topics.items():
+        source = raw_topic if topic == '/scan' else topic
+        available.append(source)
+        if '*' in requested or {name, topic, topic.lstrip('/'), source} & requested:
+            sources.append(source)
+        if sensor_type in {'gpu_lidar', 'gpu_ray'}:
+            pointcloud_sources.append(source)
+    return (
+        ','.join(dict.fromkeys(available)), ','.join(dict.fromkeys(sources)),
+        ','.join(dict.fromkeys(pointcloud_sources)), remaps,
+    )
+
+
 def apply_sensor_overrides(
     sensors_urdf: str,
     rate_scale: float = 1.0,

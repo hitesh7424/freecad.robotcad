@@ -32,6 +32,7 @@ setup(
     version='0.0.0',
     packages=find_packages(exclude=['test']),
     data_files=data_files,
+    scripts=['scripts/scan_merger.py'],
     install_requires=['setuptools'],
     zip_safe=True,
     maintainer='TODO',

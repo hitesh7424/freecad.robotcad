@@ -48,7 +48,7 @@ from .utils import save_yaml
 from .utils import save_file
 from .utils import warn_unsupported
 from .wb_utils import DYNAMIC_WORLD_GENERATOR_REPO_PATH, DYNAMIC_WORLD_GENERATOR_WORLDS_GAZEBO_PATH, ICON_PATH, get_chain, get_comulative_assemblies_placement, get_first_lcs_or_link, get_last_link_to_assembly, is_link
-from .wb_utils import export_templates
+from .wb_utils import RESOURCES_PATH, export_templates
 from .wb_utils import get_attached_collision_objects
 from .wb_utils import get_chain_from_to
 from .wb_utils import get_chains
@@ -550,6 +550,11 @@ class RobotProxy(ProxyBase):
             obj, 'App::PropertyFloat', 'SensorUpdateRateScale', 'Gazebo',
             'Scale factor applied to all sensor update_rate values (e.g. 0.5 halves sensor FPS).',
             1.0,
+        )
+        add_property(
+            obj, 'App::PropertyStringList', 'MergedScanLidars', 'Gazebo',
+            'Lidar topics included in /scan. Right-click the robot and choose Configure Merged Scan Topics.',
+            ['*'],
         )
         add_property(
             obj, 'App::PropertyBool', 'EnableSensorsVisualize', 'Gazebo',
@@ -1513,6 +1518,7 @@ if __name__ == '__main__':
             'launch/description.launch.py',
             'launch/display.launch.py',
             'launch/gazebo.launch.py',
+            'launch/scan_merger.launch.py',
             'rviz/robot_description.rviz',
             'urdf/xacro_wrapper_template.urdf.xacro',
             'urdf/sensors_template.urdf.xacro',
@@ -1601,6 +1607,12 @@ if __name__ == '__main__':
             xacro_wrapper_file = get_xacro_wrapper_file_name(robot_name)
             sensors_file = get_sensors_file_name(robot_name)
 
+            sensors = self.get_sensors_data()
+            all_scan_topics, scan_topics, scan_cloud_topics, scan_remaps = (
+                gazebo_extras.scan_merge_export_options(
+                    sensors, getattr(self.robot, 'MergedScanLidars', ['*']),
+                )
+            )
             sensors_urdf = self.get_sensors_xml()
             imu_link_name = ''
             for lnk in links:
@@ -1650,6 +1662,10 @@ if __name__ == '__main__':
                 spawn_yaw_rad = float(spawn_yaw_prop.getValueAs('rad'))
             except AttributeError:
                 spawn_yaw_rad = float(spawn_yaw_prop or 0.0)
+            scan_script = description_package_path / 'scripts' / 'scan_merger.py'
+            scan_script.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(RESOURCES_PATH / 'scripts' / scan_script.name, scan_script)
+            scan_script.chmod(scan_script.stat().st_mode | 0o111)
             export_templates(
                 template_files,
                 description_package_path,
@@ -1669,7 +1685,13 @@ if __name__ == '__main__':
                 gz_msgs_prefix=self._get_gz_msgs_prefix(),
                 px4AirframeId=self.get_px4_airframe_id(),
                 vacuum_gripper_plugins=self.get_vacuum_gripper_plugins_xml(),
-                sensor_displays=self.get_rviz_sensor_displays(),
+                sensor_displays=self.get_rviz_sensor_displays(scan_remaps, bool(all_scan_topics)),
+                has_lidars=str(bool(all_scan_topics)).lower(),
+                scan_available_topics=repr(all_scan_topics),
+                scan_topics_default=repr(scan_topics),
+                scan_pointcloud_topics=repr(scan_cloud_topics),
+                scan_target_frame=repr(get_valid_urdf_name(ros_name(root_link))),
+                scan_raw_remaps=repr(scan_remaps),
                 tf_enabled=('true' if self.get_sensors_data() else 'false'),
                 gazebo_world_file=gazebo_world_file,
                 gazebo_headless=gazebo_headless,
@@ -1863,9 +1885,19 @@ if __name__ == '__main__':
 
         return ''.join('\n            ' + arg + ',' for arg in args)
 
-    def get_rviz_sensor_displays(self) -> str:
+    def get_rviz_sensor_displays(self, scan_remaps=(), show_merged_scan=False) -> str:
         """Return YAML display entries for RViz2 based on the robot's sensors."""
         displays: list[str] = []
+        lidar_topics = dict(scan_remaps)
+        if show_merged_scan:
+            displays.append(
+                '    - Class: rviz_default_plugins/LaserScan\n'
+                '      Enabled: true\n'
+                '      Name: Merged lidar scan\n'
+                '      Topic:\n'
+                '        Value: /scan\n'
+                '      Value: true'
+            )
         for sensor_name, sensor_xml_as_dict in self.get_sensors_data().items():
             try:
                 sensor = sensor_xml_as_dict['gazebo']['sensor']
@@ -1878,6 +1910,7 @@ if __name__ == '__main__':
                 topic = '/' + topic
 
             if sensor_type in ('gpu_lidar', 'gpu_ray', 'lidar', 'ray'):
+                topic = lidar_topics.get(topic, topic)
                 displays.append(
                     f"    - Class: rviz_default_plugins/LaserScan\n"
                     f"      Enabled: true\n"
@@ -2320,6 +2353,16 @@ class _ViewProviderRobot(ProxyBase):
         gui_action.triggered.connect(
             lambda checked=False, v=vobj: self._open_gui_plugins_dialog(v)
         )
+
+        scan_action = menu.addAction("Configure Merged Scan Topics...")
+        scan_action.triggered.connect(
+            lambda checked=False, v=vobj: self._open_merged_scan_dialog(v)
+        )
+
+    def _open_merged_scan_dialog(self, vobj: VPDO) -> None:
+        from .ui.dynamic_ui.merged_scan_dialog import MergedScanDialog
+        dialog = MergedScanDialog(vobj.Object)
+        dialog.exec_()
 
     def _open_gui_plugins_dialog(self, vobj: VPDO) -> None:
         from .ui.dynamic_ui.gui_plugins_dialog import GuiPluginsDialog
