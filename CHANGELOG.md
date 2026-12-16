@@ -1,3 +1,11 @@
+# RobotCAD — Release v12.25.1
+
+**Date:** 2026-12-17
+
+- Set the minimum CMake version for generated ROS 2 packages to 3.10 to avoid a compatibility deprecation warning.
+
+---
+
 # RobotCAD — Release v12.25.0
 
 **Date:** 2026-12-17
