@@ -5,7 +5,7 @@ from __future__ import annotations
 import FreeCAD as fc
 from PySide import QtCore, QtGui
 
-from .. import gazebo_extras
+from ... import gazebo_extras
 
 
 class GuiPluginsDialog(QtGui.QDialog):

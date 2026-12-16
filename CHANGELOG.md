@@ -1,3 +1,11 @@
+# RobotCAD — Release v12.22.1
+
+**Date:** 2026-12-16
+
+- Fixed `ImportError` in `freecad/cross/ui/dynamic_ui/gui_plugins_dialog.py` by changing `from .. import gazebo_extras` to `from ... import gazebo_extras`.
+
+---
+
 # RobotCAD — Release v12.22.0
 
 **Date:** 2026-12-16
